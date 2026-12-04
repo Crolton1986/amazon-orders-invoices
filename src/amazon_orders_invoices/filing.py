@@ -1,16 +1,21 @@
 """File downloaded documents into the Drive folder layout.
 
-Layout (folder names match the existing hand-filed Drive folder):
+Layout:
 
     <root>/
       Unpaid invoices/                       AmazonBusiness_Invoice_<inv>.pdf
       Payments Processing/
         Payment - <payment-id>/              invoices in a payment not yet applied
         <invoice#>/                          processing invoice with no known payment
-      Payments & Invoices/
-        Payment - <payment-id>/              receipt, invoices, credit memos, summary
+      Service Year 2026/                     Sep 2025 - Aug 2026
+        Q3 (Mar-May)/
+          Payment - <payment-id>/            receipt, detail, invoices, credit memos, summary
         No payment found/                    paid invoices that matched no payment
       Amazon index.csv                       one row per invoice
+
+Paid payments go in the service year and quarter of the date they were sent.
+Older layouts (a flat "Payments & Invoices" folder) are migrated: hand-filed
+payment folders keep their names and move into place.
 
 Planning is separate from doing: build_plan() returns actions, apply() runs them.
 Nothing is ever deleted except folders the plan has just emptied.
@@ -22,6 +27,7 @@ import csv
 import io
 import shutil
 from dataclasses import dataclass
+from datetime import date, datetime
 from decimal import Decimal
 from pathlib import Path
 
@@ -30,7 +36,6 @@ from amazon_orders_invoices.models import Kind, LedgerEntry, Stage
 
 UNPAID = "Unpaid invoices"
 PROCESSING = "Payments Processing"
-PAID = "Payments & Invoices"
 NO_PAYMENT = "No payment found"
 INDEX = "Amazon index.csv"
 # Files Windows / Drive create on their own. Never moved; removed with a folder we emptied.
@@ -56,18 +61,39 @@ class Action:
         return f"{self.verb:<6} {t}"
 
 
+QUARTERS = {1: "Q1 (Sep-Nov)", 2: "Q2 (Dec-Feb)", 3: "Q3 (Mar-May)", 4: "Q4 (Jun-Aug)"}
+
+
+def service_year(d: date) -> int:
+    """Service years run September to August and are named by the year they end in."""
+    return d.year + 1 if d.month >= 9 else d.year
+
+
+def quarter(d: date) -> int:
+    return (d.month - 9) % 12 // 3 + 1
+
+
+def year_folder(root: Path, d: date) -> Path:
+    return root / f"Service Year {service_year(d)}"
+
+
+def quarter_folder(root: Path, d: date) -> Path:
+    return year_folder(root, d) / QUARTERS[quarter(d)]
+
+
+def payment_date(payment: LedgerEntry) -> date:
+    """When the payment was sent: requested date, else the date in its id, else applied."""
+    if payment.issued:
+        return payment.issued
+    ref = payment.reference or ""
+    try:
+        return datetime.strptime(ref[:6], "%y%m%d").date()
+    except ValueError:
+        return payment.closed_date or date.today()
+
+
 def payment_folder_name(payment_id: str) -> str:
     return f"Payment - {payment_id}"
-
-
-def _find_dir(root: Path, key: str) -> Path | None:
-    """An existing folder (two levels deep) whose name contains key, e.g. a payment id."""
-    for top in (root / PROCESSING, root / PAID):
-        if top.is_dir():
-            for d in top.iterdir():
-                if d.is_dir() and key in d.name:
-                    return d
-    return None
 
 
 def _cached_doc(documents_dir: Path, reference: str) -> Path | None:
@@ -87,7 +113,15 @@ class Planner:
         self.missing: list[str] = []
         self._emptied: set[Path] = set()
         self._files = sorted(root.rglob("*.pdf")) if root.is_dir() else []
+        self._dirs = sorted(d for d in root.rglob("*") if d.is_dir()) if root.is_dir() else []
         self._moved: dict[Path, Path] = {}  # planned src -> dst
+
+    def find_dir(self, key: str) -> Path | None:
+        """An existing folder anywhere under root whose name contains key (a payment id)."""
+        for d in self._dirs:
+            if key in d.name:
+                return d
+        return None
 
     def find_file(self, reference: str, prefix: str = "") -> Path | None:
         """Where a filed PDF will be once the planned moves so far have run."""
@@ -138,20 +172,29 @@ class Planner:
         else:
             self.missing.append(reference)
 
-    def place_payment_folder(self, match: PaymentMatch, top: str) -> Path:
+    def place_payment_folder(self, match: PaymentMatch, parent: Path) -> Path:
+        """The payment's folder under parent, moving an existing one there if needed."""
         pid = match.payment.reference or "unknown"
-        target = self.root / top / payment_folder_name(pid)
-        existing = _find_dir(self.root, pid)
-        if existing and existing != target:
-            if existing.parent.name == top:
-                target = existing  # keep a hand-filed folder's own name
-            else:
-                self._move_dir_contents(existing, target)
+        existing = self.find_dir(pid)
+        if not existing:
+            return parent / payment_folder_name(pid)
+        target = parent / existing.name  # keep a hand-filed folder's own name
+        if existing != target:
+            self._move_dir_contents(existing, target)
         return target
 
+    def _will_be_empty(self, d: Path) -> bool:
+        return all(f in self._moved for f in d.rglob("*") if f.is_file() and not _is_system(f))
+
     def finish(self) -> None:
-        for d in sorted(self._emptied):
-            self.actions.append(Action("rmdir", d))
+        """Remove folders the plan empties (deepest first). Working folders are kept."""
+        keep = {self.root, self.root / UNPAID, self.root / PROCESSING}
+        candidates: set[Path] = set(self._emptied)
+        for src in self._moved:
+            candidates.update(p for p in src.parents if p.is_relative_to(self.root))
+        for d in sorted(candidates - keep, key=lambda p: len(p.parts), reverse=True):
+            if d.is_dir() and self._will_be_empty(d):
+                self.actions.append(Action("rmdir", d))
 
 
 def summary_text(match: PaymentMatch) -> str:
@@ -215,7 +258,7 @@ def build_plan(
 
     # Paid: one folder per applied payment.
     for m in result.matches:
-        folder = plan.place_payment_folder(m, PAID)
+        folder = plan.place_payment_folder(m, quarter_folder(root, payment_date(m.payment)))
         pid = m.payment.reference or ""
         cached = documents_dir / "payments" / pid
         if pid and not plan.find_file(pid, "Payment"):
@@ -240,7 +283,8 @@ def build_plan(
 
     for inv in result.unmatched_invoices:
         if inv.reference:
-            plan.place_document(inv.reference, root / PAID / NO_PAYMENT)
+            when = inv.closed_date or inv.issued or date.today()
+            plan.place_document(inv.reference, year_folder(root, when) / NO_PAYMENT)
 
     # Processing: per payment when one processing payment covers the processing invoices.
     # An invoice a payment's details list is paid, even if Amazon still labels it processing.
@@ -260,7 +304,7 @@ def build_plan(
         group = [i for i in leftover if i.amount is not None]
         match = PaymentMatch(pay, group)
         if group and match.balanced:
-            folder = plan.place_payment_folder(match, PROCESSING)
+            folder = plan.place_payment_folder(match, root / PROCESSING)
             for inv in group:
                 plan.place_document(inv.reference or "", folder)
             plan.actions.append(

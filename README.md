@@ -50,7 +50,7 @@ uv run amazon-invoices file
 uv run amazon-invoices file --apply
 ```
 
-Folders: `Unpaid invoices/`, `Payments Processing/` (per payment, or per invoice when the payment is unknown), `Payments & Invoices/Payment - <id>/` with the receipt, invoices, credit memos and a summary, plus `Amazon index.csv` linking every order, invoice and payment. Existing hand-filed folders are reused, never duplicated; nothing is deleted except folders the tool just emptied.
+Folders: `Unpaid invoices/` and `Payments Processing/` stay at the top as working queues. Paid payments go to `Service Year <YYYY>/Q<n> (<months>)/Payment - <id>/` with the receipt, detail, invoices, credit memos and a summary. Service years run September to August and are named by the year they end in (Service Year 2026 = Sep 2025 to Aug 2026; Q1 = Sep-Nov). A payment's quarter comes from the date it was sent. `Amazon index.csv` links every order, invoice and payment. Existing hand-filed folders keep their names and are moved into place; nothing is deleted except folders the tool just emptied.
 
 ## Development
 

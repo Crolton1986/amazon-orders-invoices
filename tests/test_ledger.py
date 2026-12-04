@@ -31,7 +31,11 @@ def invoice(
 
 
 def payment(
-    ref: str, amount: str, applied: str = "Nov 18, 2026", status: str = "APPLIED"
+    ref: str,
+    amount: str,
+    applied: str = "Nov 18, 2026",
+    status: str = "APPLIED",
+    requested: str = "Nov 15, 2026",
 ) -> dict[str, Any]:
     return {
         "type": "PAYMENTS",
@@ -40,7 +44,7 @@ def payment(
         "transactionIdentifier": ref,
         "closedDate": applied,
         "originalBalance": amount,
-        "dateRequested": "Nov 15, 2026",
+        "dateRequested": requested,
         "balance": "$0.00",
         "paymentFrom": "999",
         "paymentDetailsLink": f"/b2b/invoices/payments/{ref}/receipt",
