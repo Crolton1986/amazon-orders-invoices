@@ -30,6 +30,32 @@ PAGE_SIZE = 100
 PDF_BATCH = 25
 
 
+_APPLIED_ROW = re.compile(
+    r"(Invoice|Credit memo)\s+([0-9A-Z]{4}-[0-9A-Z]{4}-[0-9A-Z]{4})\s+\$?(-?[\d,]+\.\d{2})"
+)
+
+
+@dataclass(frozen=True)
+class Applied:
+    """One row of a payment's application details."""
+
+    kind: str  # "Invoice" or "Credit memo"
+    reference: str
+    amount: str
+
+
+def parse_applied_rows(text: str) -> list[Applied]:
+    return [Applied(k, ref, amt.replace(",", "")) for k, ref, amt in _APPLIED_ROW.findall(text)]
+
+
+def detail_application_id(receipt: dict[str, Any]) -> str | None:
+    """The receipt event whose detail page lists the invoices paid."""
+    for row in receipt.get("invoicePaymentApplicationList") or []:
+        if row.get("hasApplicationDetail") and row.get("applicationId"):
+            return str(row["applicationId"])
+    return None
+
+
 class NotSignedInError(RuntimeError):
     pass
 
@@ -139,13 +165,16 @@ class AmazonBusinessClient:
             docs.extend(_unpack(link.rsplit("/", 1)[-1], resp.body()))
         return docs
 
-    def invoice_pdfs(self, statement_ids: list[str]) -> list[Document]:
-        """Invoice / credit memo PDFs, keyed by Amazon's statement id (transactionIdentifier)."""
+    def invoice_pdfs(self, statement_ids: list[str], doc_type: str = "INVOICE") -> list[Document]:
+        """Invoice or credit memo PDFs by Amazon statement id (transactionIdentifier).
+
+        doc_type is the transaction type: "INVOICE" or "CREDITS".
+        """
         docs: list[Document] = []
         for i in range(0, len(statement_ids), PDF_BATCH):
             batch = statement_ids[i : i + PDF_BATCH]
             filters = dict(self._list_body.get("filterValues") or {})
-            filters["id"] = [{"type": "INVOICE", "value": batch}]
+            filters["id"] = [{"type": doc_type, "value": batch}]
             docs.extend(
                 self._run_job(
                     {
@@ -156,23 +185,48 @@ class AmazonBusinessClient:
             )
         return docs
 
-    def page_pdf(self, path: str) -> bytes:
-        """Print a page to PDF, like the browser's Print button. Needs a headless browser."""
+    def page_pdf(
+        self, path: str, wait_for_text: re.Pattern[str] | None = None
+    ) -> tuple[bytes, str]:
+        """Print a page to PDF, like the browser's Print button. Returns (pdf, visible text).
+
+        Needs a headless browser.
+        """
         page = self._ctx.new_page()
         try:
             page.goto(self._url(path))
             page.wait_for_load_state("networkidle", timeout=30_000)
-            return page.pdf(format="Letter", print_background=True)
+            text = page.inner_text("body")
+            deadline = time.monotonic() + 20
+            while wait_for_text and not wait_for_text.search(text):
+                if time.monotonic() > deadline:
+                    break
+                page.wait_for_timeout(500)
+                text = page.inner_text("body")
+            return page.pdf(format="Letter", print_background=True), text
         except Exception as exc:
             raise ApiError(f"could not print {path} to PDF: {exc}") from exc
         finally:
             page.close()
 
     def receipt_pdf(self, payment_id: str, payment_type: str = "Online") -> bytes:
-        return self.page_pdf(
+        pdf, _ = self.page_pdf(
             f"/b2b/invoices/payments/{payment_id}/receipt"
             f"?groupId={self.group_id}&invoicePaymentType={payment_type}"
         )
+        return pdf
+
+    def application_detail(
+        self, payment_id: str, application_id: str, payment_type: str = "Online"
+    ) -> tuple[bytes, list[Applied]]:
+        """The payment's "Application details" page: which invoices it paid. (pdf, rows)"""
+        pdf, text = self.page_pdf(
+            f"/b2b/invoices/application/{application_id}/details"
+            f"?groupId={self.group_id}&invoicePaymentId={payment_id}"
+            f"&invoicePaymentType={payment_type}",
+            wait_for_text=_APPLIED_ROW,
+        )
+        return pdf, parse_applied_rows(text)
 
 
 def _unpack(name: str, content: bytes) -> list[Document]:

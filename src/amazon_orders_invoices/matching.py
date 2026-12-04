@@ -1,9 +1,10 @@
 """Work out which invoices each payment paid.
 
-Amazon applies a payment to invoices on one day, and closes those invoices that
-same day. So: invoices closed on a payment's applied date, net of any credit memos
-against them, should sum to the payment amount. When several payments land on the
-same day, the invoices are split between them by amount.
+Best source: the payment's "Application details" page, which lists the invoices
+it paid (saved by fetch as detail.json). Payments without one fall back to dates:
+Amazon closes the invoices a payment pays on the day it applies the payment, so
+invoices closed that day, net of credit memos, should add up to the payment.
+The fallback only accepts a set of invoices whose amounts add up exactly.
 """
 
 from __future__ import annotations
@@ -51,13 +52,16 @@ def net_amount(invoice: LedgerEntry, credits: list[LedgerEntry]) -> Decimal:
 def _split(
     payments: list[LedgerEntry], invoices: list[LedgerEntry], credits: list[LedgerEntry]
 ) -> list[list[LedgerEntry]] | None:
-    """Assign invoices to payments so each payment's invoices sum to its amount."""
-    if len(payments) == 1:
-        return [invoices]
-    if len(invoices) > _MAX_SUBSET:
-        return None
+    """Assign invoices to payments so each payment's invoices sum to its amount.
+
+    Invoices left over (closed the same day by something else) stay unassigned.
+    """
+    if not payments:
+        return []
     first, rest = payments[0], payments[1:]
     target = first.amount or Decimal(0)
+    if len(invoices) > _MAX_SUBSET:
+        return None
     for size in range(1, len(invoices) + 1):
         for combo in combinations(invoices, size):
             if sum((net_amount(i, credits) for i in combo), Decimal(0)) == target:
@@ -68,31 +72,57 @@ def _split(
     return None
 
 
-def match_payments(entries: list[LedgerEntry]) -> MatchResult:
+def match_payments(
+    entries: list[LedgerEntry], details: dict[str, list[str]] | None = None
+) -> MatchResult:
+    """details: payment id -> references from its application details page."""
+    details = details or {}
     credits = [e for e in entries if e.kind is Kind.CREDIT_MEMO]
-    paid_by_day: dict[date | None, list[LedgerEntry]] = defaultdict(list)
-    for e in entries:
-        if e.kind is Kind.INVOICE and e.stage is Stage.PAID:
-            paid_by_day[e.closed_date].append(e)
-    payments_by_day: dict[date | None, list[LedgerEntry]] = defaultdict(list)
-    for e in entries:
-        if e.kind is Kind.PAYMENT and e.stage is Stage.PAID:
-            payments_by_day[e.closed_date].append(e)
+    by_ref = {e.reference: e for e in entries if e.reference}
+    payments = [e for e in entries if e.kind is Kind.PAYMENT and e.stage is Stage.PAID]
 
     matches: list[PaymentMatch] = []
-    unmatched: list[LedgerEntry] = []
-    for day, payments in payments_by_day.items():
-        invoices = paid_by_day.pop(day, [])
-        groups = _split(payments, invoices, credits)
+    claimed: set[str] = set()
+
+    # 1. Authoritative: Amazon's own list of what each payment paid.
+    for pay in payments:
+        refs = details.get(pay.reference or "")
+        if not refs:
+            continue
+        invs = [by_ref[r] for r in refs if r in by_ref and by_ref[r].kind is Kind.INVOICE]
+        inv_refs = {i.reference for i in invs}
+        creds = [c for c in credits if c.reference in refs or c.original_invoice in inv_refs]
+        matches.append(PaymentMatch(pay, invs, creds))
+        claimed.update(r for r in inv_refs if r)
+
+    # 2. Fallback by applied date and amount, for payments without details.
+    paid_by_day: dict[date | None, list[LedgerEntry]] = defaultdict(list)
+    for e in entries:
+        if e.kind is Kind.INVOICE and e.stage is Stage.PAID and e.reference not in claimed:
+            paid_by_day[e.closed_date].append(e)
+    payments_by_day: dict[date | None, list[LedgerEntry]] = defaultdict(list)
+    detailed = {m.payment.reference for m in matches}
+    for pay in payments:
+        if pay.reference not in detailed:
+            payments_by_day[pay.closed_date].append(pay)
+
+    for day, day_payments in payments_by_day.items():
+        invoices = list(paid_by_day.get(day, []))
+        if len(day_payments) == 1 and sum(
+            (net_amount(i, credits) for i in invoices), Decimal(0)
+        ) == (day_payments[0].amount or Decimal(0)):
+            groups: list[list[LedgerEntry]] | None = [invoices]
+        else:
+            groups = _split(day_payments, invoices, credits)
         if groups is None:
-            # Could not split by amount: attach all to each, flagged as unbalanced.
-            groups = [invoices] + [[] for _ in payments[1:]]
-        for payment, group in zip(payments, groups, strict=True):
-            refs = {i.reference for i in group}
-            matches.append(
-                PaymentMatch(payment, group, [c for c in credits if c.original_invoice in refs])
-            )
-    for leftover in paid_by_day.values():
-        unmatched.extend(leftover)
+            groups = [[] for _ in day_payments]  # leave unassigned; flagged as unbalanced
+        for pay, group in zip(day_payments, groups, strict=True):
+            group_refs = {i.reference for i in group}
+            group_credits = [c for c in credits if c.original_invoice in group_refs]
+            matches.append(PaymentMatch(pay, list(group), group_credits))
+            for inv in group:
+                paid_by_day[day].remove(inv)
+
+    unmatched = [i for day_invoices in paid_by_day.values() for i in day_invoices]
     matches.sort(key=lambda m: m.payment.closed_date or date.min, reverse=True)
     return MatchResult(matches, unmatched)

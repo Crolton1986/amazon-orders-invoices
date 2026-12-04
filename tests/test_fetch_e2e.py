@@ -26,6 +26,13 @@ fetch('/b2b/invoices/transactions/GROUP1', {{method: 'POST',
   body: JSON.stringify({{offset: 0, limit: 25, filterValues: {{date: {{value: 'ALL_DATES'}}}}}})}});
 </script></body></html>"""
 
+APPLICATION_PAGE = """<html><body><h1>Application details</h1><table id=t></table><script>
+setTimeout(() => { document.getElementById('t').innerHTML =
+  '<tr><td>Payment</td><td>261115-000000-aaaaaa</td><td>$14.00</td></tr>' +
+  '<tr><td>Invoice</td><td>1AAA-0000-AAAA</td><td>$9.00</td></tr>' +
+  '<tr><td>Invoice</td><td>1BBB-0000-BBBB</td><td>$5.00</td></tr>'; }, 700);
+</script></body></html>"""
+
 ROWS: list[dict[str, Any]] = [
     {
         "type": "INVOICE",
@@ -43,6 +50,16 @@ ROWS: list[dict[str, Any]] = [
         "transactionIdentifier": "stmt-B",
         "closedDate": "Nov 18, 2026",
         "statementAmount": "$5.00",
+        "isBulkPdfDownloadEligible": True,
+    },
+    {
+        "type": "CREDITS",
+        "status": "APPLIED",
+        "id": "11KC-0000-AAAA",
+        "transactionIdentifier": "stmt-C",
+        "closedDate": "Nov 18, 2026",
+        "originalBalance": "$1.00",
+        "originalInvoice": "1AAA-0000-AAAA",
         "isBulkPdfDownloadEligible": True,
     },
     {
@@ -87,7 +104,21 @@ class FakeAmazon(BaseHTTPRequestHandler):
         elif path.startswith("/b2b/invoices/payments/") and path.endswith("/receipt"):
             self._send(b"<html><body><h1>Payment receipt</h1></body></html>", "text/html")
         elif path == "/b2b/invoices/api/receipt":
-            self._json({"invoicePaymentSummary": {"invoicePaymentStatus": "Succeeded"}})
+            self._json({
+                "invoicePaymentSummary": {"invoicePaymentStatus": "Succeeded"},
+                "invoicePaymentApplicationList": [
+                    {"applicationType": "Deposit requested", "hasApplicationDetail": True,
+                     "applicationId": "amzn1.caba.requested-261115-000000-aaaaaa-Post"},
+                    {"applicationType": "Application", "hasApplicationDetail": False,
+                     "applicationId": "x"},
+                ],
+            })  # fmt: skip
+        elif (
+            path
+            == "/b2b/invoices/application/amzn1.caba.requested-261115-000000-aaaaaa-Post/details"
+        ):
+            # Rows render late, like the real page.
+            self._send(APPLICATION_PAGE.encode(), "text/html")
         elif path.endswith("getReportDownloadStatus"):
             job = self.jobs[self.path.split("jobId=")[1].split("&")[0]]
             job["polls"] += 1
@@ -114,9 +145,18 @@ class FakeAmazon(BaseHTTPRequestHandler):
         elif self.path.endswith("/GROUP1/initiateReportDownload"):
             job_id = f"job{len(self.jobs)}"
             assert body["downloadJobType"] == "PDFBulkDownload"
-            ids = body["transactionsSearchRequest"]["filterValues"]["id"][0]["value"]
-            ref = {"stmt-A": "1AAA-0000-AAAA", "stmt-B": "1BBB-0000-BBBB"}
-            files = {f"AmazonBusiness_Invoice_{ref[i]}.pdf": b"%PDF fake" for i in ids}
+            [id_filter] = body["transactionsSearchRequest"]["filterValues"]["id"]
+            ref = {
+                "stmt-A": "1AAA-0000-AAAA",
+                "stmt-B": "1BBB-0000-BBBB",
+                "stmt-C": "11KC-0000-AAAA",
+            }
+            prefix = {"INVOICE": "AmazonBusiness_Invoice_", "CREDITS": "AmazonBusiness_CreditMemo_"}
+            for i in id_filter["value"]:  # the type must match what the id is
+                assert (id_filter["type"] == "CREDITS") == (i == "stmt-C")
+            files = {
+                f"{prefix[id_filter['type']]}{ref[i]}.pdf": b"%PDF fake" for i in id_filter["value"]
+            }
             self.jobs[job_id] = {"polls": 0, "zip": _zip(files)}
             self._json({"jobId": job_id, "status": "PENDING"})
         else:
@@ -143,17 +183,25 @@ def test_fetch_end_to_end(server: str, tmp_path: Path, monkeypatch: pytest.Monke
     result = fetch.fetch(settings, log=lambda _: None)
 
     assert not result.errors
-    assert len(result.entries) == 3
+    assert len(result.entries) == 4
     assert json.loads(settings.ledger_path.read_text())[0]["id"] == "1AAA-0000-AAAA"
     names = sorted(p.name for p in result.new_files)
-    assert names == [
-        "AmazonBusiness_Invoice_1AAA-0000-AAAA.pdf",
-        "AmazonBusiness_Invoice_1BBB-0000-BBBB.pdf",
-        "Payment 261115-000000-aaaaaa receipt.pdf",
-    ]
+    assert names == sorted(
+        [
+            "AmazonBusiness_CreditMemo_11KC-0000-AAAA.pdf",
+            "AmazonBusiness_Invoice_1AAA-0000-AAAA.pdf",
+            "AmazonBusiness_Invoice_1BBB-0000-BBBB.pdf",
+            "Payment 261115-000000-aaaaaa receipt.pdf",
+            "261115-000000-aaaaaa detail.pdf",
+        ]
+    )
     folder = settings.documents_dir / "payments" / "261115-000000-aaaaaa"
     assert (folder / "receipt.json").exists()
     assert (folder / "Payment 261115-000000-aaaaaa receipt.pdf").read_bytes().startswith(b"%PDF")
+    assert fetch.load_details(settings.documents_dir) == {
+        "261115-000000-aaaaaa": ["1AAA-0000-AAAA", "1BBB-0000-BBBB"]
+    }
+    assert (folder / "261115-000000-aaaaaa detail.pdf").read_bytes().startswith(b"%PDF")
     # every direct API call reused the page's CSRF header
     assert FakeAmazon.seen_csrf and all(h == CSRF for h in FakeAmazon.seen_csrf)
 

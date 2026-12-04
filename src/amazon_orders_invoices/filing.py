@@ -33,6 +33,12 @@ PROCESSING = "Payments Processing"
 PAID = "Payments & Invoices"
 NO_PAYMENT = "No payment found"
 INDEX = "Amazon index.csv"
+# Files Windows / Drive create on their own. Never moved; removed with a folder we emptied.
+SYSTEM_FILES = {"desktop.ini", "thumbs.db", ".ds_store"}
+
+
+def _is_system(path: Path) -> bool:
+    return path.name.lower() in SYSTEM_FILES
 
 
 @dataclass(frozen=True)
@@ -105,7 +111,7 @@ class Planner:
 
     def _move_dir_contents(self, old_dir: Path, new_dir: Path) -> None:
         for f in sorted(old_dir.iterdir()):
-            if f.is_file():
+            if f.is_file() and not _is_system(f):
                 self.move(f, new_dir / f.name)
         self._emptied.add(old_dir)
 
@@ -201,23 +207,25 @@ def index_csv(entries: list[LedgerEntry], result: MatchResult) -> str:
 def build_plan(
     root: Path, documents_dir: Path, entries: list[LedgerEntry], result: MatchResult
 ) -> Planner:
+    """Plan every move/copy/write needed to bring root up to date. Changes nothing."""
     plan = Planner(root, documents_dir)
     matched_refs: set[str] = set()
 
     # Paid: one folder per applied payment.
     for m in result.matches:
         folder = plan.place_payment_folder(m, PAID)
-        receipt = (
-            documents_dir
-            / "payments"
-            / (m.payment.reference or "")
-            / (f"Payment {m.payment.reference} receipt.pdf")
-        )
-        if m.payment.reference and not plan.find_file(m.payment.reference, "Payment"):
+        pid = m.payment.reference or ""
+        cached = documents_dir / "payments" / pid
+        if pid and not plan.find_file(pid, "Payment"):
+            receipt = cached / f"Payment {pid} receipt.pdf"
             if receipt.exists():
                 plan.actions.append(Action("copy", folder / receipt.name, receipt))
             else:
-                plan.missing.append(f"receipt {m.payment.reference}")
+                plan.missing.append(f"receipt {pid}")
+        detail = cached / f"{pid} detail.pdf"
+        already = plan.find_file(f"{pid} detail") or plan.find_file(f"{pid} Invoices")
+        if pid and detail.exists() and not already:
+            plan.actions.append(Action("copy", folder / detail.name, detail))
         for doc in [*m.invoices, *m.credits]:
             if doc.reference:
                 matched_refs.add(doc.reference)
@@ -272,7 +280,9 @@ def build_plan(
 def apply(actions: list[Action]) -> None:
     for a in actions:
         if a.verb == "rmdir":
-            if a.target.is_dir() and not any(a.target.iterdir()):
+            if a.target.is_dir() and all(_is_system(f) for f in a.target.iterdir()):
+                for f in a.target.iterdir():
+                    f.unlink()
                 a.target.rmdir()
             continue
         a.target.parent.mkdir(parents=True, exist_ok=True)

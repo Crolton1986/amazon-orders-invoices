@@ -95,7 +95,11 @@ Useful fields: `id` (invoice/payment #), `transactionIdentifier` (statement id f
 
 ## Matching payments to invoices
 
-A payment's `closedDate` (applied date) equals the `closedDate` of the invoices it paid. Invoice amounts minus credit memos against them sum to the payment amount. Verified on live data. When two payments are applied the same day, invoices are split between them by amount. See `matching.py`.
+Authoritative: each payment's **Application details** page lists the invoices (and credit memos) it paid. Its URL comes from the receipt API: the application row with `hasApplicationDetail: true` gives `applicationId`, and the page is `/b2b/invoices/application/<applicationId>/details?groupId&invoicePaymentId&invoicePaymentType=Online`. fetch prints it to `<payment-id> detail.pdf` (what was filed by hand) and saves the parsed rows as `detail.json`.
+
+Fallback, for payments without details: a payment's `closedDate` usually equals the `closedDate` of the invoices it paid. Only a set of same-day invoices whose net amounts sum exactly to the payment is accepted. This matters: on live data, payment 251205-... paid 3 invoices while a 4th closed the same day by other means.
+
+Credit memo PDFs need `type: "CREDITS"` in the PDF job's id filter, not `INVOICE`.
 
 ## Still unknown
 

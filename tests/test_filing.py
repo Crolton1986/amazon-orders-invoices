@@ -32,6 +32,7 @@ def test_files_fresh_layout(tmp_path: Path) -> None:
     for ref in ("1PAI-0000-AAAA", "1PAI-0000-BBBB", "1UNP-0000-AAAA", "1PRO-0000-AAAA"):
         cache_invoice(docs, ref)
     touch(docs / "payments" / "P1" / "Payment P1 receipt.pdf")
+    touch(docs / "payments" / "P1" / "P1 detail.pdf")
 
     plan = run(
         root,
@@ -49,6 +50,7 @@ def test_files_fresh_layout(tmp_path: Path) -> None:
     assert plan.missing == []
     assert tree(root) == {
         "Payments & Invoices/Payment - P1/Payment P1 receipt.pdf",
+        "Payments & Invoices/Payment - P1/P1 detail.pdf",
         "Payments & Invoices/Payment - P1/AmazonBusiness_Invoice_1PAI-0000-AAAA.pdf",
         "Payments & Invoices/Payment - P1/AmazonBusiness_Invoice_1PAI-0000-BBBB.pdf",
         "Payments & Invoices/Payment - P1/Payment P1 summary.txt",
@@ -72,6 +74,7 @@ def test_respects_hand_filed_folders_and_moves_when_paid(tmp_path: Path) -> None
     proc = root / "Payments Processing" / "1GYT-0000-AAAA"
     touch(proc / "AmazonBusiness_Invoice_1GYT-0000-AAAA.pdf")
     touch(proc / "AmazonBusiness_Payment_1GYT-0000-AAAA.pdf")
+    touch(proc / "desktop.ini", b"[.ShellClassInfo]")
     touch(docs / "payments" / "P2" / "Payment P2 receipt.pdf")
     # Unpaid invoice that is now paid.
     touch(root / "Unpaid invoices" / "AmazonBusiness_Invoice_1UNP-0000-AAAA.pdf")
@@ -99,7 +102,8 @@ def test_respects_hand_filed_folders_and_moves_when_paid(tmp_path: Path) -> None
         p2 + "AmazonBusiness_Invoice_1UNP-0000-AAAA.pdf",
         p2 + "Payment P2 receipt.pdf",
     } <= files
-    assert not proc.exists()  # emptied per-invoice folder removed
+    assert not proc.exists()  # emptied per-invoice folder removed, desktop.ini with it
+    assert not any(f.endswith("desktop.ini") for f in files)
     assert not any(f.startswith("Unpaid invoices/") for f in files)
 
     # Second run: nothing left to do.

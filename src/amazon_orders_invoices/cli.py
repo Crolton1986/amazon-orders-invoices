@@ -11,7 +11,7 @@ from amazon_orders_invoices import __version__, browser, filing
 from amazon_orders_invoices.amazon_api import NotSignedInError
 from amazon_orders_invoices.config import Settings
 from amazon_orders_invoices.fetch import fetch as run_fetch
-from amazon_orders_invoices.fetch import load_ledger
+from amazon_orders_invoices.fetch import load_details, load_ledger
 from amazon_orders_invoices.matching import match_payments
 from amazon_orders_invoices.site import INVOICES_URL
 
@@ -78,7 +78,7 @@ def fetch(
     for key, n in sorted(counts.items()):
         typer.echo(f"  {key:<28} {n}")
 
-    matched = match_payments(result.entries)
+    matched = match_payments(result.entries, load_details(settings.documents_dir))
     typer.echo("\nPayments:")
     for m in matched.matches:
         flag = "ok" if m.balanced else f"MISMATCH (invoices total {m.invoiced_total})"
@@ -114,7 +114,8 @@ def file_documents(
         raise typer.Exit(1)
 
     entries = load_ledger(settings)
-    plan = filing.build_plan(root, settings.documents_dir, entries, match_payments(entries))
+    matched = match_payments(entries, load_details(settings.documents_dir))
+    plan = filing.build_plan(root, settings.documents_dir, entries, matched)
     actions = filing.changes_only(plan.actions)
 
     if not actions:

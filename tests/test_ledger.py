@@ -147,3 +147,38 @@ def test_two_payments_same_day_split_by_amount() -> None:
 def test_unbalanced_is_flagged() -> None:
     [m] = match_payments(entries(payment("P1", "$99.00"), invoice("I1", "$10.00"))).matches
     assert not m.balanced
+
+
+def test_extra_same_day_invoice_not_attached() -> None:
+    """Live case: a payment for 3 invoices, and a 4th closed the same day by something else."""
+    result = match_payments(
+        entries(
+            payment("251205-224557-aaaaaa", "$265.09"),
+            invoice("1LDW-0000-AAAA", "$39.19"),
+            invoice("174V-0000-AAAA", "$70.56"),
+            invoice("1YV7-0000-AAAA", "$155.34"),
+            invoice("1L4K-0000-AAAA", "$41.00"),
+        )
+    )
+    [m] = result.matches
+    assert {i.reference for i in m.invoices} == {
+        "1LDW-0000-AAAA",
+        "174V-0000-AAAA",
+        "1YV7-0000-AAAA",
+    }
+    assert m.balanced
+    assert [i.reference for i in result.unmatched_invoices] == ["1L4K-0000-AAAA"]
+
+
+def test_application_details_win_over_dates() -> None:
+    rows = entries(
+        payment("P1", "$30.00", applied="Nov 18, 2026"),
+        invoice("I1", "$10.00", closed="Nov 18, 2026"),
+        invoice("I2", "$20.00", closed="Nov 20, 2026"),  # applied on a different day
+        invoice("I3", "$30.00", closed="Nov 18, 2026"),  # same day and amount, not paid by P1
+    )
+    result = match_payments(rows, {"P1": ["I1", "I2"]})
+    [m] = result.matches
+    assert {i.reference for i in m.invoices} == {"I1", "I2"}
+    assert m.balanced
+    assert [i.reference for i in result.unmatched_invoices] == ["I3"]
