@@ -196,3 +196,22 @@ def test_unmatched_goes_under_service_year(tmp_path: Path) -> None:
     assert "Service Year 2026/No payment found/AmazonBusiness_Invoice_1L4K-0000-AAAA.pdf" in tree(
         root
     )
+
+
+def test_migrating_unchanged_summary_is_a_move_not_a_rewrite(tmp_path: Path) -> None:
+    root, docs = tmp_path / "Amazon", tmp_path / "cache"
+    cache_invoice(docs, "1PAI-0000-AAAA")
+    touch(docs / "payments" / "P1" / "Payment P1 receipt.pdf")
+    rows = [payment("P1", "$10.00"), invoice("1PAI-0000-AAAA", "$10.00")]
+    run(root, docs, rows)
+    # Simulate the old flat layout: move the filed folder back to "Payments & Invoices".
+    filed = root / "Service Year 2027" / "Q1 (Sep-Nov)" / "Payment - P1"
+    old = root / "Payments & Invoices" / "Payment - P1"
+    old.parent.mkdir(parents=True)
+    filed.rename(old)
+
+    entries = [LedgerEntry.from_api(r) for r in rows]
+    plan = filing.build_plan(root, docs, entries, match_payments(entries))
+    verbs = [a.verb for a in filing.changes_only(plan.actions)]
+    assert "write" not in verbs
+    assert verbs.count("move") == 3  # receipt, invoice, summary

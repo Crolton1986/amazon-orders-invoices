@@ -143,6 +143,13 @@ class Planner:
         self.actions.append(Action("move", target, source))
         self._moved[source] = target
 
+    def write(self, target: Path, text: str) -> None:
+        """Write text to target, unless the file that will be there already says the same."""
+        current = self._origin(target)
+        if current.is_file() and current.read_bytes() == text.encode("utf-8"):
+            return
+        self.actions.append(Action("write", target, text=text))
+
     def _move_dir_contents(self, old_dir: Path, new_dir: Path) -> None:
         for f in sorted(old_dir.iterdir()):
             if f.is_file() and not _is_system(f):
@@ -275,11 +282,7 @@ def build_plan(
             if doc.reference:
                 matched_refs.add(doc.reference)
                 plan.place_document(doc.reference, folder)
-        plan.actions.append(
-            Action(
-                "write", folder / f"Payment {m.payment.reference} summary.txt", text=summary_text(m)
-            )
-        )
+        plan.write(folder / f"Payment {m.payment.reference} summary.txt", summary_text(m))
 
     for inv in result.unmatched_invoices:
         if inv.reference:
@@ -307,13 +310,7 @@ def build_plan(
             folder = plan.place_payment_folder(match, root / PROCESSING)
             for inv in group:
                 plan.place_document(inv.reference or "", folder)
-            plan.actions.append(
-                Action(
-                    "write",
-                    folder / f"Payment {pay.reference} summary.txt",
-                    text=summary_text(match),
-                )
-            )
+            plan.write(folder / f"Payment {pay.reference} summary.txt", summary_text(match))
             leftover = []
     for inv in leftover:
         ref = inv.reference or ""
@@ -329,7 +326,7 @@ def build_plan(
         ):
             plan.place_document(inv.reference, root / UNPAID)
 
-    plan.actions.append(Action("write", root / INDEX, text=index_csv(entries, result)))
+    plan.write(root / INDEX, index_csv(entries, result))
     plan.finish()
     return plan
 
