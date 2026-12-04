@@ -109,7 +109,12 @@ def download_missing(
         detail_pdf = folder / detail_pdf_name(p.reference)
         if receipt_pdf.exists() and (folder / DETAIL_JSON).exists():
             continue
-        log(f"Downloading payment {p.reference}...")
+        need = [
+            n
+            for n, f in (("receipt", receipt_pdf), ("detail", folder / DETAIL_JSON))
+            if not f.exists()
+        ]
+        log(f"Payment {p.reference}: getting {' and '.join(need)}...")
         try:
             receipt_json = folder / "receipt.json"
             if receipt_json.exists():
