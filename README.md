@@ -40,6 +40,18 @@ Pull every invoice, payment and credit memo, download missing PDFs into `.data/d
 uv run amazon-invoices fetch
 ```
 
+File everything into your Google Drive Amazon folder. Set `AOI_OUTPUT_DIR` in `.env` (or pass `--to`). The first command only shows what would change; `--apply` does it:
+
+```bash
+uv run amazon-invoices file
+```
+
+```bash
+uv run amazon-invoices file --apply
+```
+
+Folders: `Unpaid invoices/`, `Payments Processing/` (per payment, or per invoice when the payment is unknown), `Payments & Invoices/Payment - <id>/` with the receipt, invoices, credit memos and a summary, plus `Amazon index.csv` linking every order, invoice and payment. Existing hand-filed folders are reused, never duplicated; nothing is deleted except folders the tool just emptied.
+
 ## Development
 
 ```bash

@@ -7,6 +7,7 @@ Python 3.12+ project managed with uv. Browser automation via Playwright (sync or
   - `cli.py` entry point, `config.py` settings from `AOI_*` env vars
   - `amazon_api.py` JSON endpoints behind amazon.com/b2b/invoices; `site.py` URLs (all Amazon-specific knowledge lives in these two)
   - `models.py` LedgerEntry/Stage, `matching.py` payment→invoice matching, `fetch.py` ledger + document download
+  - `filing.py` plans then applies moves into the Drive folder layout (plan is shown before `--apply`)
   - `browser.py` login and `discover` (records pages + network for reverse-engineering)
 - `docs/amazon-business-model.md` — how Amazon's invoices/payments/credits relate, and the API
 - `tests/` — pytest; mark tests that launch a browser with `@pytest.mark.browser`

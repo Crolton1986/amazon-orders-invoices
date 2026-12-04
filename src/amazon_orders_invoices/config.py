@@ -6,6 +6,8 @@ import os
 from dataclasses import dataclass
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 
 @dataclass(frozen=True)
 class Settings:
@@ -31,6 +33,7 @@ class Settings:
 
     @classmethod
     def from_env(cls) -> Settings:
+        load_dotenv()  # .env in the working directory; real env vars win
         data_dir = Path(os.environ.get("AOI_DATA_DIR", ".data")).expanduser()
         output_dir = Path(os.environ.get("AOI_OUTPUT_DIR", "output")).expanduser()
         headless = os.environ.get("AOI_HEADLESS", "true").lower() not in {"0", "false", "no"}

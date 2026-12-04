@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 from collections import Counter
+from pathlib import Path
 
 import typer
 
-from amazon_orders_invoices import __version__, browser
+from amazon_orders_invoices import __version__, browser, filing
 from amazon_orders_invoices.amazon_api import NotSignedInError
 from amazon_orders_invoices.config import Settings
 from amazon_orders_invoices.fetch import fetch as run_fetch
+from amazon_orders_invoices.fetch import load_ledger
 from amazon_orders_invoices.matching import match_payments
 from amazon_orders_invoices.site import INVOICES_URL
 
@@ -89,3 +91,40 @@ def fetch(
     typer.echo(f"\n{len(result.new_files)} new files in {settings.documents_dir}")
     for err in result.errors:
         typer.echo(f"  problem: {err}", err=True)
+
+
+@app.command(name="file")
+def file_documents(
+    to: Path | None = typer.Option(
+        None, "--to", help="Amazon folder to file into. Default: AOI_OUTPUT_DIR."
+    ),
+    apply: bool = typer.Option(
+        False, "--apply", help="Make the changes. Without it, only show them."
+    ),
+) -> None:
+    """Sort downloaded documents into Unpaid / Processing / Paid folders (uses the last fetch)."""
+    settings = Settings.from_env()
+    root = (to or settings.output_dir).expanduser()
+    if not root.is_dir():
+        typer.echo(f"Folder not found: {root}", err=True)
+        typer.echo("Pass the Amazon folder with --to, or set AOI_OUTPUT_DIR in .env.", err=True)
+        raise typer.Exit(1)
+    if not settings.ledger_path.exists():
+        typer.echo("Nothing fetched yet. Run: amazon-invoices fetch", err=True)
+        raise typer.Exit(1)
+
+    entries = load_ledger(settings)
+    plan = filing.build_plan(root, settings.documents_dir, entries, match_payments(entries))
+    actions = filing.changes_only(plan.actions)
+
+    if not actions:
+        typer.echo("Everything is already filed.")
+    for a in actions:
+        typer.echo("  " + a.describe(root))
+    if plan.missing:
+        typer.echo(f"\nNo PDF on disk for: {', '.join(plan.missing)} (run fetch)", err=True)
+    if actions and not apply:
+        typer.echo(f"\n{len(actions)} changes planned. Run again with --apply to make them.")
+    elif actions:
+        filing.apply(actions)
+        typer.echo(f"\nDone: {len(actions)} changes in {root}")
