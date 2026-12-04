@@ -84,6 +84,8 @@ class FakeAmazon(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/b2b/invoices":
             self._send(PAGE.encode(), "text/html")
+        elif path.startswith("/b2b/invoices/payments/") and path.endswith("/receipt"):
+            self._send(b"<html><body><h1>Payment receipt</h1></body></html>", "text/html")
         elif path == "/b2b/invoices/api/receipt":
             self._json({"invoicePaymentSummary": {"invoicePaymentStatus": "Succeeded"}})
         elif path.endswith("getReportDownloadStatus"):
@@ -117,7 +119,7 @@ class FakeAmazon(BaseHTTPRequestHandler):
                 files = {f"AmazonBusiness_Invoice_{ref[i]}.pdf": b"%PDF fake" for i in ids}
             else:
                 pid = body["allocationHistoryParams"]["documentId"]
-                files = {f"Payment_{pid}.pdf": b"%PDF fake"}
+                files = {f"Payment_{pid}.csv": b"Type,Reference ID,Applied\n"}
             self.jobs[job_id] = {"polls": 0, "zip": _zip(files)}
             self._json({"jobId": job_id, "status": "PENDING"})
         else:
@@ -150,9 +152,12 @@ def test_fetch_end_to_end(server: str, tmp_path: Path, monkeypatch: pytest.Monke
     assert names == [
         "AmazonBusiness_Invoice_1AAA-0000-AAAA.pdf",
         "AmazonBusiness_Invoice_1BBB-0000-BBBB.pdf",
-        "Payment_261115-000000-aaaaaa.pdf",
+        "Payment 261115-000000-aaaaaa receipt.pdf",
+        "Payment_261115-000000-aaaaaa.csv",
     ]
-    assert (settings.documents_dir / "payments" / "261115-000000-aaaaaa" / "receipt.json").exists()
+    folder = settings.documents_dir / "payments" / "261115-000000-aaaaaa"
+    assert (folder / "receipt.json").exists()
+    assert (folder / "Payment 261115-000000-aaaaaa receipt.pdf").read_bytes().startswith(b"%PDF")
     # every direct API call reused the page's CSRF header
     assert FakeAmazon.seen_csrf and all(h == CSRF for h in FakeAmazon.seen_csrf)
 

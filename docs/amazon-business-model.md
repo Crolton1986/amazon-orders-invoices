@@ -87,7 +87,7 @@ The invoice page is a front end over JSON endpoints. The tool loads the page onc
 
 Job types:
 - `PDFBulkDownload`: invoice/credit memo PDFs. Body carries `transactionsSearchRequest.filterValues.id = [{type: INVOICE, value: [<transactionIdentifier>...]}]`. Returns a zip of `AmazonBusiness_Invoice_<invoice#>.pdf`.
-- `AllocationHistoryDownload`: payment documents. Body `{allocationHistoryParams: {documentId: <payment-id>, documentType: "directDebit"}}`.
+- `AllocationHistoryDownload`: payment applications as CSV. Body `{allocationHistoryParams: {documentId: <payment-id>, documentType: "directDebit"}}`.
 
 Transaction `type`/`status` values: `INVOICE` (PENDING, CURRENT, PAST_DUE, PAYMENT_PROCESSING, CLOSED), `CREDITS` (UNAPPLIED, PENDING, APPLIED), `PAYMENTS` (UNAPPLIED, REVIEW_ALLOCATION, ALLOCATION_UNDER_REVIEW, PROCESSING, APPLIED, FAILED), `REFUNDS` (DISBURSING, PROCESSED, ABORTED).
 
@@ -99,5 +99,5 @@ A payment's `closedDate` (applied date) equals the `closedDate` of the invoices 
 
 ## Still unknown
 
-- File format of the `AllocationHistoryDownload` result (the job did not finish during discovery).
+- `AllocationHistoryDownload` returns a CSV. The receipt PDF is made by printing the receipt page (`page.pdf`), same as the PDFs filed by hand.
 - Whether Amazon accepts `limit` larger than 25 on the transactions call (the tool pages either way).

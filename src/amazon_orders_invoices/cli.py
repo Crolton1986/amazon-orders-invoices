@@ -57,7 +57,9 @@ def discover(
 @app.command()
 def fetch(
     download: bool = typer.Option(True, help="Also download PDFs that are not on disk yet."),
-    show: bool = typer.Option(False, "--show", help="Show the browser while it works."),
+    show: bool = typer.Option(
+        False, "--show", help="Show the browser while it works (receipt PDFs are skipped)."
+    ),
 ) -> None:
     """Pull every invoice, payment and credit memo, and download missing documents."""
     settings = Settings.from_env()

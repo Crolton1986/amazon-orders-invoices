@@ -24,6 +24,10 @@ def load_ledger(settings: Settings) -> list[LedgerEntry]:
     return [LedgerEntry.from_api(r) for r in rows]
 
 
+def receipt_pdf_name(payment_id: str) -> str:
+    return f"Payment {payment_id} receipt.pdf"
+
+
 def has_document(folder: Path, reference: str) -> bool:
     return folder.is_dir() and any(reference in p.name for p in folder.iterdir())
 
@@ -74,14 +78,18 @@ def download_missing(
         if p.kind is not Kind.PAYMENT or p.stage is not Stage.PAID or not p.reference:
             continue
         folder = payments_dir / p.reference
-        if folder.is_dir() and any(folder.iterdir()):
+        receipt_pdf = folder / receipt_pdf_name(p.reference)
+        if receipt_pdf.exists():
             continue
         log(f"Downloading payment receipt {p.reference}...")
         try:
-            receipt = client.receipt(p.reference)
-            _save(folder, "receipt.json", json.dumps(receipt, indent=2).encode())
-            for doc in client.payment_documents(p.reference):
-                new_files.append(_save(folder, doc.filename, doc.content))
+            if not (folder / "receipt.json").exists():
+                receipt = client.receipt(p.reference)
+                _save(folder, "receipt.json", json.dumps(receipt, indent=2).encode())
+            if not any(f.suffix == ".csv" for f in folder.iterdir()):
+                for doc in client.payment_documents(p.reference):
+                    new_files.append(_save(folder, doc.filename, doc.content))
+            new_files.append(_save(folder, receipt_pdf.name, client.receipt_pdf(p.reference)))
         except ApiError as exc:
             errors.append(f"payment {p.reference}: {exc}")
     return new_files, errors

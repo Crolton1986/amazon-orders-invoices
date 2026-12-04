@@ -156,7 +156,26 @@ class AmazonBusinessClient:
             )
         return docs
 
+    def page_pdf(self, path: str) -> bytes:
+        """Print a page to PDF, like the browser's Print button. Needs a headless browser."""
+        page = self._ctx.new_page()
+        try:
+            page.goto(self._url(path))
+            page.wait_for_load_state("networkidle", timeout=30_000)
+            return page.pdf(format="Letter", print_background=True)
+        except Exception as exc:
+            raise ApiError(f"could not print {path} to PDF: {exc}") from exc
+        finally:
+            page.close()
+
+    def receipt_pdf(self, payment_id: str, payment_type: str = "Online") -> bytes:
+        return self.page_pdf(
+            f"/b2b/invoices/payments/{payment_id}/receipt"
+            f"?groupId={self.group_id}&invoicePaymentType={payment_type}"
+        )
+
     def payment_documents(self, payment_id: str) -> list[Document]:
+        """Amazon's own payment download. This is a CSV of the payment's applications."""
         return self._run_job(
             {
                 "downloadJobType": "AllocationHistoryDownload",
