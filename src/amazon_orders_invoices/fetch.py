@@ -86,9 +86,6 @@ def download_missing(
             if not (folder / "receipt.json").exists():
                 receipt = client.receipt(p.reference)
                 _save(folder, "receipt.json", json.dumps(receipt, indent=2).encode())
-            if not any(f.suffix == ".csv" for f in folder.iterdir()):
-                for doc in client.payment_documents(p.reference):
-                    new_files.append(_save(folder, doc.filename, doc.content))
             new_files.append(_save(folder, receipt_pdf.name, client.receipt_pdf(p.reference)))
         except ApiError as exc:
             errors.append(f"payment {p.reference}: {exc}")

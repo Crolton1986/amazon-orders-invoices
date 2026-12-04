@@ -113,13 +113,10 @@ class FakeAmazon(BaseHTTPRequestHandler):
             )
         elif self.path.endswith("/GROUP1/initiateReportDownload"):
             job_id = f"job{len(self.jobs)}"
-            if body["downloadJobType"] == "PDFBulkDownload":
-                ids = body["transactionsSearchRequest"]["filterValues"]["id"][0]["value"]
-                ref = {"stmt-A": "1AAA-0000-AAAA", "stmt-B": "1BBB-0000-BBBB"}
-                files = {f"AmazonBusiness_Invoice_{ref[i]}.pdf": b"%PDF fake" for i in ids}
-            else:
-                pid = body["allocationHistoryParams"]["documentId"]
-                files = {f"Payment_{pid}.csv": b"Type,Reference ID,Applied\n"}
+            assert body["downloadJobType"] == "PDFBulkDownload"
+            ids = body["transactionsSearchRequest"]["filterValues"]["id"][0]["value"]
+            ref = {"stmt-A": "1AAA-0000-AAAA", "stmt-B": "1BBB-0000-BBBB"}
+            files = {f"AmazonBusiness_Invoice_{ref[i]}.pdf": b"%PDF fake" for i in ids}
             self.jobs[job_id] = {"polls": 0, "zip": _zip(files)}
             self._json({"jobId": job_id, "status": "PENDING"})
         else:
@@ -153,7 +150,6 @@ def test_fetch_end_to_end(server: str, tmp_path: Path, monkeypatch: pytest.Monke
         "AmazonBusiness_Invoice_1AAA-0000-AAAA.pdf",
         "AmazonBusiness_Invoice_1BBB-0000-BBBB.pdf",
         "Payment 261115-000000-aaaaaa receipt.pdf",
-        "Payment_261115-000000-aaaaaa.csv",
     ]
     folder = settings.documents_dir / "payments" / "261115-000000-aaaaaa"
     assert (folder / "receipt.json").exists()

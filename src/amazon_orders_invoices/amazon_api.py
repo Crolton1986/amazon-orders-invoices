@@ -174,18 +174,6 @@ class AmazonBusinessClient:
             f"?groupId={self.group_id}&invoicePaymentType={payment_type}"
         )
 
-    def payment_documents(self, payment_id: str) -> list[Document]:
-        """Amazon's own payment download. This is a CSV of the payment's applications."""
-        return self._run_job(
-            {
-                "downloadJobType": "AllocationHistoryDownload",
-                "allocationHistoryParams": {
-                    "documentId": payment_id,
-                    "documentType": "directDebit",
-                },
-            }
-        )
-
 
 def _unpack(name: str, content: bytes) -> list[Document]:
     if name.lower().endswith(".zip") or content[:2] == b"PK":
