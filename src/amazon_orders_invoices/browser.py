@@ -105,9 +105,10 @@ def _capture_response(resp: Response, out_dir: Path, counter: list[int]) -> None
     net = out_dir / "network"
     net.mkdir(exist_ok=True)
     stem = net / f"{counter[0]:03d}-{_slug(resp.url)[:60]}"
+    safe_url = _redact_text(resp.url)
     meta = {
         "method": resp.request.method,
-        "url": _redact_text(resp.url),
+        "url": safe_url,
         "status": resp.status,
         "content_type": ctype,
         "request_body": _redact_text(resp.request.post_data or ""),
@@ -123,7 +124,7 @@ def _capture_response(resp: Response, out_dir: Path, counter: list[int]) -> None
         )
     else:
         stem.with_suffix(".bin").write_bytes(body)
-    print(f"  captured {ctype} {resp.request.method} {meta['url'][:100]}")
+    print(f"  captured {ctype} {resp.request.method} {safe_url[:100]}")
 
 
 def discover(settings: Settings, start_url: str = B2B_INVOICES) -> Path:
