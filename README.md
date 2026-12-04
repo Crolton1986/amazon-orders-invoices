@@ -34,6 +34,12 @@ Map the site: opens a browser and saves HTML, a screenshot, and any downloads fo
 uv run amazon-invoices discover
 ```
 
+Pull every invoice, payment and credit memo, download missing PDFs into `.data/documents/`, and print how payments match invoices:
+
+```bash
+uv run amazon-invoices fetch
+```
+
 ## Development
 
 ```bash

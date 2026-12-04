@@ -12,6 +12,17 @@ class Settings:
     data_dir: Path
     output_dir: Path
     headless: bool
+    browser_path: str | None = None
+
+    @property
+    def ledger_path(self) -> Path:
+        """Raw transactions from the last fetch."""
+        return self.data_dir / "ledger.json"
+
+    @property
+    def documents_dir(self) -> Path:
+        """Downloaded PDFs, before filing."""
+        return self.data_dir / "documents"
 
     @property
     def storage_state_path(self) -> Path:
@@ -23,4 +34,5 @@ class Settings:
         data_dir = Path(os.environ.get("AOI_DATA_DIR", ".data")).expanduser()
         output_dir = Path(os.environ.get("AOI_OUTPUT_DIR", "output")).expanduser()
         headless = os.environ.get("AOI_HEADLESS", "true").lower() not in {"0", "false", "no"}
-        return cls(data_dir=data_dir, output_dir=output_dir, headless=headless)
+        browser_path = os.environ.get("AOI_BROWSER_PATH") or None
+        return cls(data_dir, output_dir, headless, browser_path)

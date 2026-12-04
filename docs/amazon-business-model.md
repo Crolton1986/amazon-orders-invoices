@@ -73,9 +73,31 @@ Links per row: invoice/credit memo → `/b2b/invoices/allocation-history?stateme
 
 **PDF downloads** are JS buttons with no href ("Download PDF", "Download CSV (Detail)"). The resulting file is served from `/documents/download/<uuid>/AmazonBusiness_Invoice_<invoice#>.pdf`; the uuid is not in the page, so the tool must click and catch the response.
 
-## Still to discover
+## JSON API (discovery run 2)
 
-- The background requests behind the download buttons (discovery run 2 captures network traffic).
-- `/b2b/invoices/download/history` page.
-- Application details (which invoices a payment covered): behind the ⋮ menu on the receipt's "Application" row.
-- `/b2b/invoices/allocation-history` page for an invoice.
+The invoice page is a front end over JSON endpoints. The tool loads the page once with the saved session, copies the headers the page's own request sends (CSRF token, kept in memory only), and calls these directly. `{group}` is the business group id, read from the page's own request.
+
+| Purpose | Request |
+|---|---|
+| List everything | `POST /b2b/invoices/transactions/{group}` body `{offset, limit, sortDescriptor, filterValues, ...}` → `{totalTransactionsCount, transactionSummaries[]}` |
+| Payment receipt | `GET /b2b/invoices/api/receipt?groupId&invoicePaymentId&invoicePaymentType=Online` |
+| Start document job | `POST /b2b/invoices/api/report/downloads/{group}/initiateReportDownload` → `{jobId}` |
+| Poll job | `GET .../getReportDownloadStatus?jobId` → `{status: IN_PROGRESS | ...}` |
+| Get files | `GET .../getDownloadLinks?jobId&groupId` → `{downloadLinks: ["/documents/download/<uuid>/<name>.zip"]}` |
+
+Job types:
+- `PDFBulkDownload`: invoice/credit memo PDFs. Body carries `transactionsSearchRequest.filterValues.id = [{type: INVOICE, value: [<transactionIdentifier>...]}]`. Returns a zip of `AmazonBusiness_Invoice_<invoice#>.pdf`.
+- `AllocationHistoryDownload`: payment documents. Body `{allocationHistoryParams: {documentId: <payment-id>, documentType: "directDebit"}}`.
+
+Transaction `type`/`status` values: `INVOICE` (PENDING, CURRENT, PAST_DUE, PAYMENT_PROCESSING, CLOSED), `CREDITS` (UNAPPLIED, PENDING, APPLIED), `PAYMENTS` (UNAPPLIED, REVIEW_ALLOCATION, ALLOCATION_UNDER_REVIEW, PROCESSING, APPLIED, FAILED), `REFUNDS` (DISBURSING, PROCESSED, ABORTED).
+
+Useful fields: `id` (invoice/payment #), `transactionIdentifier` (statement id for PDF jobs), `statementAmount` / `originalBalance`, `balance`, `issueDate`, `dueDate`, `closedDate`, `orderId`, `originalInvoice` (credit memos), `paymentFrom`, `isBulkPdfDownloadEligible`.
+
+## Matching payments to invoices
+
+A payment's `closedDate` (applied date) equals the `closedDate` of the invoices it paid. Invoice amounts minus credit memos against them sum to the payment amount. Verified on live data. When two payments are applied the same day, invoices are split between them by amount. See `matching.py`.
+
+## Still unknown
+
+- File format of the `AllocationHistoryDownload` result (the job did not finish during discovery).
+- Whether Amazon accepts `limit` larger than 25 on the transactions call (the tool pages either way).

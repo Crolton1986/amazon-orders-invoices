@@ -12,14 +12,12 @@ from pathlib import Path
 from playwright.sync_api import BrowserContext, Page, Playwright, Response, sync_playwright
 
 from amazon_orders_invoices.config import Settings
-
-AMAZON_HOME = "https://www.amazon.com/"
-ORDER_HISTORY = "https://www.amazon.com/gp/css/order-history"
-B2B_INVOICES = "https://www.amazon.com/b2b/invoices"
+from amazon_orders_invoices.site import INVOICES_URL as B2B_INVOICES
+from amazon_orders_invoices.site import ORDER_HISTORY_URL as ORDER_HISTORY
 
 
 def _launch(pw: Playwright, settings: Settings, *, headless: bool) -> BrowserContext:
-    browser = pw.chromium.launch(headless=headless)
+    browser = pw.chromium.launch(headless=headless, executable_path=settings.browser_path)
     state = settings.storage_state_path
     return browser.new_context(
         storage_state=str(state) if state.exists() else None,
