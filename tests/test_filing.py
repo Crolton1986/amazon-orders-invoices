@@ -138,3 +138,24 @@ def test_missing_documents_reported(tmp_path: Path) -> None:
         [invoice("1NOP-0000-AAAA", "$1", status="CURRENT", closed=None)],
     )
     assert plan.missing == ["1NOP-0000-AAAA"]
+
+
+def test_invoice_in_payment_details_is_paid_even_if_labelled_processing(tmp_path: Path) -> None:
+    root, docs = tmp_path / "Amazon", tmp_path / "cache"
+    cache_invoice(docs, "1D3H-0000-AAAA")
+    touch(docs / "payments" / "P1" / "Payment P1 receipt.pdf")
+    rows = [
+        payment("P1", "$7.00", applied="Aug 6, 2026"),
+        invoice("1D3H-0000-AAAA", "$7.00", status="PAYMENT_PROCESSING", closed=None),
+    ]
+    entries = [LedgerEntry.from_api(r) for r in rows]
+    result = match_payments(entries, {"P1": ["1D3H-0000-AAAA"]})
+    plan = filing.build_plan(root, docs, entries, result)
+    filing.apply(filing.changes_only(plan.actions))
+    files = tree(root)
+    assert "Payments & Invoices/Payment - P1/AmazonBusiness_Invoice_1D3H-0000-AAAA.pdf" in files
+    assert not any(f.startswith("Payments Processing/") for f in files)
+    assert (
+        "1D3H-0000-AAAA,112-1111111-2222222,2026-10-20,2026-11-19,7.00,0.00,7.00,paid,P1"
+        in (root / "Amazon index.csv").read_text()
+    )

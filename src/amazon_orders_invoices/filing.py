@@ -199,7 +199,9 @@ def index_csv(entries: list[LedgerEntry], result: MatchResult) -> str:
             e.reference,
             " ".join(e.order_ids) or ("multiple" if e.multiple_orders else ""),
             e.issued or "", e.due_date or "", e.amount or "", (e.amount or Decimal(0)) - net, net,
-            e.stage.value, pay.reference if pay else "", pay.closed_date if pay else "",
+            "paid" if pay else e.stage.value,
+            pay.reference if pay else "",
+            pay.closed_date if pay else "",
         ])  # fmt: skip
     return buf.getvalue()
 
@@ -241,8 +243,14 @@ def build_plan(
             plan.place_document(inv.reference, root / PAID / NO_PAYMENT)
 
     # Processing: per payment when one processing payment covers the processing invoices.
+    # An invoice a payment's details list is paid, even if Amazon still labels it processing.
     processing_invoices = [
-        e for e in entries if e.kind is Kind.INVOICE and e.stage is Stage.PROCESSING and e.reference
+        e
+        for e in entries
+        if e.kind is Kind.INVOICE
+        and e.stage is Stage.PROCESSING
+        and e.reference
+        and e.reference not in matched_refs
     ]
     processing_payments = [
         e for e in entries if e.kind is Kind.PAYMENT and e.stage is Stage.PROCESSING
@@ -269,7 +277,12 @@ def build_plan(
 
     # Unpaid: flat folder.
     for inv in entries:
-        if inv.kind is Kind.INVOICE and inv.stage is Stage.UNPAID and inv.reference:
+        if (
+            inv.kind is Kind.INVOICE
+            and inv.stage is Stage.UNPAID
+            and inv.reference
+            and inv.reference not in matched_refs
+        ):
             plan.place_document(inv.reference, root / UNPAID)
 
     plan.actions.append(Action("write", root / INDEX, text=index_csv(entries, result)))
