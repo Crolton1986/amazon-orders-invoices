@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import contextlib
+import json
 import re
 import time
 from datetime import datetime
 from pathlib import Path
 
-from playwright.sync_api import BrowserContext, Page, Playwright, sync_playwright
+from playwright.sync_api import BrowserContext, Page, Playwright, Response, sync_playwright
 
 from amazon_orders_invoices.config import Settings
 
@@ -62,14 +63,79 @@ def _snapshot(page: Page, out_dir: Path, counter: list[int]) -> None:
         print(f"  skipped {page.url}: {exc}")
 
 
-def discover(settings: Settings, start_url: str = B2B_INVOICES) -> Path:
-    """Open a visible browser and save HTML + screenshot of every page you navigate to.
+_SECRET_KEY = re.compile(r"csrf|token|auth|session|cookie|password|signature", re.I)
+_CAPTURE_TYPES = ("application/json", "text/csv", "application/pdf", "application/octet-stream")
 
-    Downloads (invoice PDFs etc.) are saved into the same folder.
+
+def _redact(value: object) -> object:
+    """Strip anything that looks like a credential before writing it to disk."""
+    if isinstance(value, dict):
+        return {
+            k: "<redacted>" if _SECRET_KEY.search(str(k)) else _redact(v) for k, v in value.items()
+        }
+    if isinstance(value, list):
+        return [_redact(v) for v in value]
+    return value
+
+
+def _redact_text(text: str) -> str:
+    try:
+        return json.dumps(_redact(json.loads(text)), indent=2)
+    except ValueError:
+        return re.sub(r"((?:csrf|token|auth)[^=&\s]*=)[^&\s]+", r"\1<redacted>", text, flags=re.I)
+
+
+def _capture_response(resp: Response, out_dir: Path, counter: list[int]) -> None:
+    """Save background (XHR/fetch) responses and any PDF/CSV the site returns.
+
+    Request and response headers are never saved: they carry the session cookies.
+    """
+    if "amazon." not in resp.url:
+        return
+    ctype = resp.headers.get("content-type", "").split(";")[0].strip()
+    rtype = resp.request.resource_type
+    is_doc = ctype in ("application/pdf", "text/csv", "application/octet-stream")
+    if not is_doc and (rtype not in ("xhr", "fetch") or ctype not in _CAPTURE_TYPES):
+        return
+    try:
+        body = resp.body()
+    except Exception:
+        return
+    counter[0] += 1
+    net = out_dir / "network"
+    net.mkdir(exist_ok=True)
+    stem = net / f"{counter[0]:03d}-{_slug(resp.url)[:60]}"
+    meta = {
+        "method": resp.request.method,
+        "url": _redact_text(resp.url),
+        "status": resp.status,
+        "content_type": ctype,
+        "request_body": _redact_text(resp.request.post_data or ""),
+    }
+    stem.with_suffix(".meta.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+    if ctype == "application/pdf":
+        stem.with_suffix(".pdf").write_bytes(body)
+    elif ctype == "text/csv":
+        stem.with_suffix(".csv").write_bytes(body)
+    elif ctype == "application/json":
+        stem.with_suffix(".json").write_text(
+            _redact_text(body.decode("utf-8", "replace")), encoding="utf-8"
+        )
+    else:
+        stem.with_suffix(".bin").write_bytes(body)
+    print(f"  captured {ctype} {resp.request.method} {meta['url'][:100]}")
+
+
+def discover(settings: Settings, start_url: str = B2B_INVOICES) -> Path:
+    """Open a visible browser and record what the site does while you click around.
+
+    Saves, per page: HTML, full-page screenshot, URL. Also saves background JSON
+    responses, PDFs and CSVs into network/, with credentials stripped.
     """
     out_dir = settings.data_dir / "discovery" / datetime.now().strftime("%Y%m%d-%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
-    counter = [0]
+    page_counter = [0]
+    net_counter = [0]
     pending: list[Page] = []
 
     with sync_playwright() as pw:
@@ -77,6 +143,12 @@ def discover(settings: Settings, start_url: str = B2B_INVOICES) -> Path:
 
         def watch(page: Page) -> None:
             page.on("load", lambda p: pending.append(p))
+            # Single-page-app navigations (tabs, filters, paging) do not fire "load".
+            page.on(
+                "framenavigated",
+                lambda f: pending.append(f.page) if f == f.page.main_frame else None,
+            )
+            page.on("response", lambda r: _capture_response(r, out_dir, net_counter))
             page.on(
                 "download",
                 lambda d: d.save_as(str(out_dir / f"download-{d.suggested_filename}")),
@@ -86,14 +158,17 @@ def discover(settings: Settings, start_url: str = B2B_INVOICES) -> Path:
         page = context.new_page()
         page.goto(start_url)
         print(f"Recording to {out_dir}")
-        print("Browse the pages that matter (orders, order details, invoices, payments).")
+        print("Browse the pages that matter (invoices, payments, downloads).")
         print("Close the browser window when done.")
 
+        last: dict[int, str] = {}
         while context.pages:
             while pending:
                 p = pending.pop(0)
-                if not p.is_closed():
-                    _snapshot(p, out_dir, counter)
+                if p.is_closed() or last.get(id(p)) == p.url:
+                    continue
+                last[id(p)] = p.url
+                _snapshot(p, out_dir, page_counter)
             try:
                 context.pages[0].wait_for_timeout(500)
             except Exception:

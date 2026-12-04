@@ -52,8 +52,30 @@ Amazon/
 
 Lifecycle: **Unpaid → Processing → Paid.** Files move forward as the payment status changes.
 
-## Still to discover on the live site
+## Live site findings (discovery run 1)
 
-- The invoice list page under `/b2b/invoices`: how paid / unpaid / processing is shown, filters, pagination.
-- How the invoice PDF and payment receipt are downloaded (button, link, or print-to-PDF).
-- Where in-flight (not yet applied) payments appear.
+**Invoice list** `/b2b/invoices`: one ARIA grid (`[role=grid] [role=row]`) mixing invoices, payments and credit memos, 25 per page, paginated. CSS classes are hashed, so parsing uses roles and visible text (`site.py`).
+
+Status label → meaning:
+
+| Row type | Label | Folder |
+|---|---|---|
+| Invoice | `PENDING` (no invoice # yet) | ordered, not invoiced |
+| Invoice | `Due <date>` | Unpaid |
+| Invoice | `Payment processing` | Processing |
+| Invoice | `Closed <date>` | Paid |
+| Payment | `Applied <date>` / `Processing` / `Failed` | |
+| Credit memo | `Applied <date>` | |
+
+Links per row: invoice/credit memo → `/b2b/invoices/allocation-history?statementId=...`, payment → `/b2b/invoices/payments/<payment-id>/receipt`, order → `/gp/your-account/order-details?orderID=...`.
+
+**Payment receipt** `/b2b/invoices/payments/<id>/receipt`: summary (reference, bank, deposit amount, unapplied balance, status) and event log. "Download" queues a document that appears in `/b2b/invoices/download/history`.
+
+**PDF downloads** are JS buttons with no href ("Download PDF", "Download CSV (Detail)"). The resulting file is served from `/documents/download/<uuid>/AmazonBusiness_Invoice_<invoice#>.pdf`; the uuid is not in the page, so the tool must click and catch the response.
+
+## Still to discover
+
+- The background requests behind the download buttons (discovery run 2 captures network traffic).
+- `/b2b/invoices/download/history` page.
+- Application details (which invoices a payment covered): behind the ⋮ menu on the receipt's "Application" row.
+- `/b2b/invoices/allocation-history` page for an invoice.
