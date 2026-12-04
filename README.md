@@ -22,8 +22,16 @@ cp .env.example .env
 
 ## Usage
 
+Sign in once (visible browser, handle 2FA yourself). The session is saved to `.data/storage_state.json`:
+
 ```bash
-uv run amazon-invoices --help
+uv run amazon-invoices login
+```
+
+Map the site: opens a browser and saves HTML, a screenshot, and any downloads for every page you visit into `.data/discovery/<timestamp>/`:
+
+```bash
+uv run amazon-invoices discover
 ```
 
 ## Development
