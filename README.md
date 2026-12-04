@@ -6,7 +6,7 @@ Amazon's Business API needs approval, so this drives the website instead. Status
 
 ## Setup
 
-Requires [uv](https://docs.astral.sh/uv/) and Python 3.12+.
+Requires [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you). Commands below work in bash and PowerShell.
 
 ```bash
 uv sync
@@ -41,7 +41,19 @@ uv run pre-commit install
 ```
 
 ```bash
-uv run ruff check . && uv run ruff format --check . && uv run mypy && uv run pytest
+uv run ruff check .
+```
+
+```bash
+uv run ruff format --check .
+```
+
+```bash
+uv run mypy
+```
+
+```bash
+uv run pytest
 ```
 
 Tests marked `browser` launch a real browser and are skipped in CI.
