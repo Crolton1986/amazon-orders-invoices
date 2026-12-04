@@ -14,6 +14,7 @@ from amazon_orders_invoices.config import Settings
 
 AMAZON_HOME = "https://www.amazon.com/"
 ORDER_HISTORY = "https://www.amazon.com/gp/css/order-history"
+B2B_INVOICES = "https://www.amazon.com/b2b/invoices"
 
 
 def _launch(pw: Playwright, settings: Settings, *, headless: bool) -> BrowserContext:
@@ -61,7 +62,7 @@ def _snapshot(page: Page, out_dir: Path, counter: list[int]) -> None:
         print(f"  skipped {page.url}: {exc}")
 
 
-def discover(settings: Settings, start_url: str = ORDER_HISTORY) -> Path:
+def discover(settings: Settings, start_url: str = B2B_INVOICES) -> Path:
     """Open a visible browser and save HTML + screenshot of every page you navigate to.
 
     Downloads (invoice PDFs etc.) are saved into the same folder.

@@ -41,7 +41,7 @@ def login() -> None:
 
 @app.command()
 def discover(
-    start_url: str = typer.Option(browser.ORDER_HISTORY, help="Page to open first."),
+    start_url: str = typer.Option(browser.B2B_INVOICES, help="Page to open first."),
 ) -> None:
     """Record HTML + screenshots of every Amazon page you visit, for mapping the site."""
     out = browser.discover(Settings.from_env(), start_url)
