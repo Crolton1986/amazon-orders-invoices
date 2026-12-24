@@ -16,6 +16,7 @@ class Settings:
     headless: bool
     browser_path: str | None = None
     signature: str | None = None  # stamped on invoices by `sign`; personal, never commit
+    signature_style: str = "print"  # a key of signing.STYLES
 
     @property
     def ledger_path(self) -> Path:
@@ -45,4 +46,5 @@ class Settings:
         headless = os.environ.get("AOI_HEADLESS", "true").lower() not in {"0", "false", "no"}
         browser_path = os.environ.get("AOI_BROWSER_PATH") or None
         signature = os.environ.get("AOI_SIGNATURE", "").strip() or None
-        return cls(data_dir, output_dir, headless, browser_path, signature)
+        style = os.environ.get("AOI_SIGNATURE_STYLE", "").strip().lower() or "print"
+        return cls(data_dir, output_dir, headless, browser_path, signature, style)

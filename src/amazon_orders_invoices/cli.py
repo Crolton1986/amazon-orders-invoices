@@ -40,6 +40,7 @@ def config() -> None:
     typer.echo(f"storage_state: {settings.storage_state_path}")
     typer.echo(f"headless:      {settings.headless}")
     typer.echo(f"signature:     {'set' if settings.signature else 'not set'}")
+    typer.echo(f"style:         {settings.signature_style}")
 
 
 @app.command()
@@ -162,9 +163,9 @@ def sign(
     if not settings.ledger_path.exists():
         raise fail("Nothing fetched yet. Run: amazon-invoices fetch")
     try:
-        signature = signing.Signature(settings.signature)
+        signature = signing.Signature(settings.signature, settings.signature_style)
     except signing.SigningError as exc:
-        raise fail(f"Can't use AOI_SIGNATURE: {exc}") from exc
+        raise fail(f"Can't use the signature settings in .env: {exc}") from exc
 
     known = signing.invoice_entries(load_ledger(settings))
     if invoices:

@@ -50,7 +50,7 @@ uv run amazon-invoices file
 uv run amazon-invoices file --apply
 ```
 
-Sign invoices you've approved. Put your initials or full name in `.env` as `AOI_SIGNATURE`; it's stamped in a handwriting font under "Amount due" on page 1. Name the invoices, or use `--unpaid` or `--all`. Like `file`, it only previews until you add `--apply`:
+Sign invoices you've approved. Put your initials or full name in `.env` as `AOI_SIGNATURE`; it's stamped in handwriting under "Amount due" on page 1. Set `AOI_SIGNATURE_STYLE` to `print` (default), `cursive`, `flowing` (slanted, thin pen) or `rounded` (looped). Name the invoices, or use `--unpaid` or `--all`. Like `file`, it only previews until you add `--apply`:
 
 ```bash
 uv run amazon-invoices sign 1ABC-23DE-FGH4
@@ -94,4 +94,4 @@ Login cookies (`.data/`), `.env`, and everything downloaded (`output/`, `*.pdf`)
 
 ## License
 
-Apache-2.0. The bundled handwriting font, Nothing You Could Do by Kimberly Geswein, is under the SIL Open Font License (`src/amazon_orders_invoices/fonts/`).
+Apache-2.0. The bundled handwriting fonts (Nothing You Could Do, Cedarville Cursive, Mr De Haviland, Sacramento) are under the SIL Open Font License; see `src/amazon_orders_invoices/fonts/`.

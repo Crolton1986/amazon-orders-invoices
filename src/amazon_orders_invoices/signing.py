@@ -1,7 +1,8 @@
 """Stamp a handwritten-style signature under "Amount due" on page 1 of invoice PDFs.
 
-The text comes from AOI_SIGNATURE. It is drawn as outlines, so its real ink extent is
-known and it is only placed where it touches no existing text or rule.
+The text comes from AOI_SIGNATURE and the font from AOI_SIGNATURE_STYLE. It is
+drawn as outlines, so its real ink extent is known and it is only placed where it touches
+no existing text or rule.
 """
 
 from __future__ import annotations
@@ -24,7 +25,12 @@ from pypdf.generic import DecodedStreamObject, NameObject
 
 from amazon_orders_invoices.models import Kind, LedgerEntry
 
-FONT = "NothingYouCouldDo.ttf"
+STYLES = {
+    "print": "NothingYouCouldDo.ttf",
+    "cursive": "Cedarville-Cursive.ttf",
+    "flowing": "MrDeHaviland-Regular.ttf",
+    "rounded": "Sacramento-Regular.ttf",
+}
 SIGNED_KEY = "/AOISigned"  # PDF metadata flag; holds no name
 INK = "0.08 0.14 0.47 rg"  # dark blue
 TILT = math.radians(3)
@@ -66,18 +72,20 @@ class _PathPen(BasePen):  # type: ignore[misc]
 
 
 class Signature:
-    """Text laid out in the handwriting font, scalable to any size."""
+    """Text laid out in one of the handwriting fonts, scalable to any size."""
 
-    def __init__(self, text: str) -> None:
+    def __init__(self, text: str, style: str = "print") -> None:
         self.text = " ".join(text.split())
         if not self.text:
             raise SigningError("the signature is blank")
-        with as_file(files("amazon_orders_invoices") / "fonts" / FONT) as path:
+        if style not in STYLES:
+            raise SigningError(f"unknown style '{style}' (choose {', '.join(STYLES)})")
+        with as_file(files("amazon_orders_invoices") / "fonts" / STYLES[style]) as path:
             font = TTFont(path)
         cmap = font.getBestCmap()
         unknown = sorted({c for c in self.text if ord(c) not in cmap})
         if unknown:
-            raise SigningError(f"the handwriting font has no character for: {' '.join(unknown)}")
+            raise SigningError(f"the {style} style has no character for: {' '.join(unknown)}")
         self._glyphs = font.getGlyphSet()
         self._names = [cmap[ord(c)] for c in self.text]
         self._em = float(font["head"].unitsPerEm)

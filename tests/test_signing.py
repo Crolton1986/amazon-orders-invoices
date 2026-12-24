@@ -78,13 +78,16 @@ def signed(folder: Path) -> set[str]:
     return {p.name for p in folder.rglob("AmazonBusiness_*.pdf") if signing.is_signed(p)}
 
 
+@pytest.mark.parametrize("style", signing.STYLES)
 @pytest.mark.parametrize("text", ["SQE", "Bartholomew Q. Longname-Example"])
-def test_signature_sits_below_total_and_touches_nothing(tmp_path: Path, text: str) -> None:
+def test_signature_sits_below_total_and_touches_nothing(
+    tmp_path: Path, text: str, style: str
+) -> None:
     pdf = make_invoice(tmp_path / "a.pdf")
     before = pdf.read_bytes()
     with pdfplumber.open(pdf) as doc:
         old_curves = len(doc.pages[0].curves)
-    spot = signing.sign(pdf, signing.Signature(text), tmp_path / "originals")
+    spot = signing.sign(pdf, signing.Signature(text, style), tmp_path / "originals")
 
     with pdfplumber.open(pdf) as doc:
         page, second = doc.pages
@@ -175,3 +178,23 @@ def test_blank_signature_and_unknown_invoice(
     monkeypatch.setenv("AOI_SIGNATURE", "  ")
     result = runner.invoke(app, ["sign", "--all"])
     assert result.exit_code == 1 and "AOI_SIGNATURE" in result.output
+
+
+def test_style_setting(setup: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch) -> None:
+    root, _ = setup
+    monkeypatch.setenv("AOI_SIGNATURE_STYLE", "crayon")
+    result = runner.invoke(app, ["sign", PAID, "--apply"])
+    assert result.exit_code == 1 and "print, cursive, flowing, rounded" in result.output
+    assert signed(root) == set()
+
+    used: list[str] = []
+    real = signing.Signature
+
+    def spy(text: str, style: str) -> signing.Signature:
+        used.append(style)
+        return real(text, style)
+
+    monkeypatch.setattr(signing, "Signature", spy)
+    monkeypatch.setenv("AOI_SIGNATURE_STYLE", " Cursive ")
+    assert runner.invoke(app, ["sign", PAID, "--apply"]).exit_code == 0
+    assert used == ["cursive"] and signed(root) == {name(PAID)}
