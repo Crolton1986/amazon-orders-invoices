@@ -50,6 +50,18 @@ uv run amazon-invoices file
 uv run amazon-invoices file --apply
 ```
 
+Sign invoices you've approved. Put your initials or full name in `.env` as `AOI_SIGNATURE`; it's stamped in a handwriting font under "Amount due" on page 1. Name the invoices, or use `--unpaid` or `--all`. Like `file`, it only previews until you add `--apply`:
+
+```bash
+uv run amazon-invoices sign 1ABC-23DE-FGH4
+```
+
+```bash
+uv run amazon-invoices sign 1ABC-23DE-FGH4 --apply
+```
+
+Filed PDFs are signed in place, wherever they are in the Amazon folder. Untouched originals are kept in `.data/originals/`. Already signed invoices are skipped. To redo one, copy its original back first.
+
 Folders: `Unpaid invoices/` and `Payments Processing/` stay at the top as working queues. Paid payments go to `Service Year <YYYY>/Q<n> (<months>)/Payment - <id>/` with the receipt, detail, invoices, credit memos and a summary. Service years run September to August and are named by the year they end in (Service Year 2026 = Sep 2025 to Aug 2026; Q1 = Sep-Nov). A payment's quarter comes from the date it was sent. `Amazon index.csv` links every order, invoice and payment. Existing hand-filed folders keep their names and are moved into place; nothing is deleted except folders the tool just emptied.
 
 ## Development
@@ -82,4 +94,4 @@ Login cookies (`.data/`), `.env`, and everything downloaded (`output/`, `*.pdf`)
 
 ## License
 
-Apache-2.0
+Apache-2.0. The bundled handwriting font, Nothing You Could Do by Kimberly Geswein, is under the SIL Open Font License (`src/amazon_orders_invoices/fonts/`).

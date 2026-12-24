@@ -15,6 +15,7 @@ class Settings:
     output_dir: Path
     headless: bool
     browser_path: str | None = None
+    signature: str | None = None  # stamped on invoices by `sign`; personal, never commit
 
     @property
     def ledger_path(self) -> Path:
@@ -25,6 +26,11 @@ class Settings:
     def documents_dir(self) -> Path:
         """Downloaded PDFs, before filing."""
         return self.data_dir / "documents"
+
+    @property
+    def originals_dir(self) -> Path:
+        """Untouched copies of invoices, kept before signing."""
+        return self.data_dir / "originals"
 
     @property
     def storage_state_path(self) -> Path:
@@ -38,4 +44,5 @@ class Settings:
         output_dir = Path(os.environ.get("AOI_OUTPUT_DIR", "output")).expanduser()
         headless = os.environ.get("AOI_HEADLESS", "true").lower() not in {"0", "false", "no"}
         browser_path = os.environ.get("AOI_BROWSER_PATH") or None
-        return cls(data_dir, output_dir, headless, browser_path)
+        signature = os.environ.get("AOI_SIGNATURE", "").strip() or None
+        return cls(data_dir, output_dir, headless, browser_path, signature)

@@ -7,12 +7,13 @@ from pathlib import Path
 
 import typer
 
-from amazon_orders_invoices import __version__, browser, filing
+from amazon_orders_invoices import __version__, browser, filing, signing
 from amazon_orders_invoices.amazon_api import NotSignedInError
 from amazon_orders_invoices.config import Settings
 from amazon_orders_invoices.fetch import fetch as run_fetch
 from amazon_orders_invoices.fetch import load_details, load_ledger
 from amazon_orders_invoices.matching import match_payments
+from amazon_orders_invoices.models import Stage
 from amazon_orders_invoices.site import INVOICES_URL
 
 app = typer.Typer(help="Fetch Amazon orders and invoices and file them into folders.")
@@ -38,6 +39,7 @@ def config() -> None:
     typer.echo(f"output_dir:    {settings.output_dir}")
     typer.echo(f"storage_state: {settings.storage_state_path}")
     typer.echo(f"headless:      {settings.headless}")
+    typer.echo(f"signature:     {'set' if settings.signature else 'not set'}")
 
 
 @app.command()
@@ -129,3 +131,76 @@ def file_documents(
     elif actions:
         filing.apply(actions)
         typer.echo(f"\nDone: {len(actions)} changes in {root}")
+
+
+@app.command()
+def sign(
+    invoices: list[str] | None = typer.Argument(None, help="Invoice numbers you approve."),
+    unpaid: bool = typer.Option(False, "--unpaid", help="Every unpaid invoice."),
+    all_: bool = typer.Option(False, "--all", help="Every invoice, including paid ones."),
+    to: Path | None = typer.Option(
+        None, "--to", help="Amazon folder holding filed invoices. Default: AOI_OUTPUT_DIR."
+    ),
+    apply: bool = typer.Option(
+        False, "--apply", help="Sign the PDFs. Without it, only show which would be signed."
+    ),
+) -> None:
+    """Stamp your signature (AOI_SIGNATURE) under the total of invoices you approve."""
+
+    def fail(message: str) -> typer.Exit:
+        typer.echo(message, err=True)
+        return typer.Exit(1)
+
+    settings = Settings.from_env()
+    if sum([bool(invoices), unpaid, all_]) != 1:
+        raise fail("Give invoice numbers, or --unpaid, or --all (just one of these).")
+    if not settings.signature:
+        raise fail("No signature set. Put your initials or name in .env as AOI_SIGNATURE=...")
+    root = (to or settings.output_dir).expanduser()
+    if to and not root.is_dir():
+        raise fail(f"Folder not found: {root}")
+    if not settings.ledger_path.exists():
+        raise fail("Nothing fetched yet. Run: amazon-invoices fetch")
+    try:
+        signature = signing.Signature(settings.signature)
+    except signing.SigningError as exc:
+        raise fail(f"Can't use AOI_SIGNATURE: {exc}") from exc
+
+    known = signing.invoice_entries(load_ledger(settings))
+    if invoices:
+        wanted = list(dict.fromkeys(i.strip().upper() for i in invoices))
+    else:
+        wanted = [ref for ref, e in known.items() if all_ or e.stage is Stage.UNPAID]
+    unknown = [ref for ref in wanted if ref not in known]
+    targets = signing.find_targets(root, settings.documents_dir, [r for r in wanted if r in known])
+
+    done = already = 0
+    problems = [f"{ref}: not an invoice in the last fetch" for ref in unknown]
+    for ref, paths in targets.items():
+        if not paths:
+            problems.append(f"{ref}: no PDF on disk (run fetch)")
+        for path in paths:
+            try:
+                if signing.is_signed(path):
+                    already += 1
+                    continue
+                if apply:
+                    signing.sign(path, signature, settings.originals_dir)
+                else:
+                    signing.find_spot(path, signature)
+            except Exception as exc:  # one unreadable or locked PDF must not stop the rest
+                problems.append(f"{path.name}: {exc}")
+                continue
+            done += 1
+            typer.echo(f"  {'signed' if apply else 'sign'}  {path}")
+
+    if already:
+        typer.echo(f"{already} already signed.")
+    if apply:
+        typer.echo(f"Done: {done} signed. Originals are in {settings.originals_dir}")
+    elif done:
+        typer.echo(f"\n{done} to sign. Run again with --apply to sign them.")
+    for problem in problems:
+        typer.echo(f"  problem: {problem}", err=True)
+    if problems:
+        raise typer.Exit(1)
