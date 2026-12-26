@@ -30,12 +30,6 @@ AOI_SIGNATURE_STYLE=print
 
 Styles are `print`, `cursive`, `flowing` (slanted, thin pen) and `rounded` (looped).
 
-Sign in to Amazon once. A browser opens; handle 2FA yourself, wait for your orders to load, then press Enter in PowerShell. The session is saved to `.data/storage_state.json`:
-
-```powershell
-uv run amazon-invoices login
-```
-
 ## Regular run
 
 `file` and `sign` only preview until you add `--apply`. Google Drive for desktop must be running.
@@ -54,7 +48,15 @@ git pull
 uv sync
 ```
 
-### 2. Pull the latest from Amazon
+### 2. Sign in to Amazon
+
+```powershell
+uv run amazon-invoices login
+```
+
+A browser opens. Sign in, handle 2FA yourself, wait for your orders to load, then press Enter in PowerShell. The session is saved to `.data/storage_state.json` and reused, so you can skip this step while it's still valid.
+
+### 3. Pull the latest from Amazon
 
 Gets every invoice, payment and credit memo, downloads the PDFs you don't have yet into `.data/documents/`, and prints how payments match invoices:
 
@@ -62,9 +64,9 @@ Gets every invoice, payment and credit memo, downloads the PDFs you don't have y
 uv run amazon-invoices fetch
 ```
 
-If it says you're not signed in, run `uv run amazon-invoices login` and fetch again. Check any line marked `MISMATCH` or `problem` before going on.
+If it says you're not signed in, repeat step 2 and fetch again. Check any line marked `MISMATCH` or `problem` before going on.
 
-### 3. File into Google Drive
+### 4. File into Google Drive
 
 Preview, then apply:
 
@@ -78,7 +80,7 @@ uv run amazon-invoices file --apply
 
 New unpaid invoices land in `Unpaid invoices`. Invoices that have since been paid move to their payment's folder, and signed ones stay signed.
 
-### 4. Review the unpaid invoices
+### 5. Review the unpaid invoices
 
 Open the folder, read each PDF and note the numbers you approve:
 
@@ -86,7 +88,7 @@ Open the folder, read each PDF and note the numbers you approve:
 ii "G:\My Drive\Amazon\Unpaid invoices"
 ```
 
-### 5. Sign the ones you approve
+### 6. Sign the ones you approve
 
 Close the PDFs first. Preview with your invoice numbers (as many as you like, separated by spaces), then apply:
 
@@ -104,7 +106,7 @@ The signature goes under "Amount due" on page 1. PDFs are signed in place, and a
 
 ### Redo a signature
 
-Untouched originals are kept in `.data/originals/`. Copy the original back over the signed PDF, then repeat step 5:
+Untouched originals are kept in `.data/originals/`. Copy the original back over the signed PDF, then repeat step 6:
 
 ```powershell
 Copy-Item ".data\originals\AmazonBusiness_Invoice_1ABC-23DE-FGH4.pdf" "G:\My Drive\Amazon\Unpaid invoices"
