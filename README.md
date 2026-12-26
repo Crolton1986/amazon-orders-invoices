@@ -2,67 +2,127 @@
 
 Pulls Amazon orders and their invoices through a real browser (Playwright), matches each order to its invoice and payment, and files them into folders.
 
-Amazon's Business API needs approval, so this drives the website instead. Status: scaffolding only, no scraping logic yet.
+Amazon's Business API needs approval, so this drives the website instead.
 
-## Setup
+## First-time setup
 
-Requires [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 for you). Commands below work in bash and PowerShell.
+Commands are for Windows PowerShell, run in the project folder. Requires [uv](https://docs.astral.sh/uv/), which installs Python 3.12 for you.
 
-```bash
+```powershell
 uv sync
 ```
 
-```bash
+```powershell
 uv run playwright install chromium
 ```
 
-```bash
-cp .env.example .env
+```powershell
+Copy-Item .env.example .env
 ```
 
-## Usage
+Skip that last command if you already have a `.env`; it would overwrite it. Then edit `.env`:
 
-Sign in once (visible browser, handle 2FA yourself). The session is saved to `.data/storage_state.json`:
+```
+AOI_OUTPUT_DIR=G:\My Drive\Amazon
+AOI_SIGNATURE=Your Name
+AOI_SIGNATURE_STYLE=print
+```
 
-```bash
+Styles are `print`, `cursive`, `flowing` (slanted, thin pen) and `rounded` (looped).
+
+Sign in to Amazon once. A browser opens; handle 2FA yourself, wait for your orders to load, then press Enter in PowerShell. The session is saved to `.data/storage_state.json`:
+
+```powershell
 uv run amazon-invoices login
 ```
 
-Map the site: opens a browser and saves HTML, a screenshot, and any downloads for every page you visit into `.data/discovery/<timestamp>/`:
+## Regular run
+
+`file` and `sign` only preview until you add `--apply`. Google Drive for desktop must be running.
+
+### 1. Update the tool
+
+```powershell
+git switch main
+```
+
+```powershell
+git pull
+```
+
+```powershell
+uv sync
+```
+
+### 2. Pull the latest from Amazon
+
+Gets every invoice, payment and credit memo, downloads the PDFs you don't have yet into `.data/documents/`, and prints how payments match invoices:
+
+```powershell
+uv run amazon-invoices fetch
+```
+
+If it says you're not signed in, run `uv run amazon-invoices login` and fetch again. Check any line marked `MISMATCH` or `problem` before going on.
+
+### 3. File into Google Drive
+
+Preview, then apply:
+
+```powershell
+uv run amazon-invoices file
+```
+
+```powershell
+uv run amazon-invoices file --apply
+```
+
+New unpaid invoices land in `Unpaid invoices`. Invoices that have since been paid move to their payment's folder, and signed ones stay signed.
+
+### 4. Review the unpaid invoices
+
+Open the folder, read each PDF and note the numbers you approve:
+
+```powershell
+ii "G:\My Drive\Amazon\Unpaid invoices"
+```
+
+### 5. Sign the ones you approve
+
+Close the PDFs first. Preview with your invoice numbers (as many as you like, separated by spaces), then apply:
+
+```powershell
+uv run amazon-invoices sign 1ABC-23DE-FGH4 1XYZ-98WV-UTS7
+```
+
+```powershell
+uv run amazon-invoices sign 1ABC-23DE-FGH4 1XYZ-98WV-UTS7 --apply
+```
+
+If you approve every unpaid invoice, use `--unpaid` instead of the numbers. `--all` includes paid ones too.
+
+The signature goes under "Amount due" on page 1. PDFs are signed in place, and already signed invoices are skipped.
+
+### Redo a signature
+
+Untouched originals are kept in `.data/originals/`. Copy the original back over the signed PDF, then repeat step 5:
+
+```powershell
+Copy-Item ".data\originals\AmazonBusiness_Invoice_1ABC-23DE-FGH4.pdf" "G:\My Drive\Amazon\Unpaid invoices"
+```
+
+If the invoice has been paid, use its payment folder as the destination.
+
+## Folder layout
+
+`Unpaid invoices/` and `Payments Processing/` stay at the top as working queues. Paid payments go to `Service Year <YYYY>/Q<n> (<months>)/Payment - <id>/` with the receipt, detail, invoices, credit memos and a summary. Service years run September to August and are named by the year they end in (Service Year 2026 = Sep 2025 to Aug 2026; Q1 = Sep-Nov). A payment's quarter comes from the date it was sent. `Amazon index.csv` links every order, invoice and payment. Existing hand-filed folders keep their names and are moved into place; nothing is deleted except folders the tool just emptied.
+
+## Mapping the site
+
+If Amazon changes its pages, `discover` opens a browser and saves HTML, a screenshot, and any downloads for every page you visit into `.data/discovery/<timestamp>/`:
 
 ```bash
 uv run amazon-invoices discover
 ```
-
-Pull every invoice, payment and credit memo, download missing PDFs into `.data/documents/`, and print how payments match invoices:
-
-```bash
-uv run amazon-invoices fetch
-```
-
-File everything into your Google Drive Amazon folder. Set `AOI_OUTPUT_DIR` in `.env` (or pass `--to`). The first command only shows what would change; `--apply` does it:
-
-```bash
-uv run amazon-invoices file
-```
-
-```bash
-uv run amazon-invoices file --apply
-```
-
-Sign invoices you've approved. Put your initials or full name in `.env` as `AOI_SIGNATURE`; it's stamped in handwriting under "Amount due" on page 1. Set `AOI_SIGNATURE_STYLE` to `print` (default), `cursive`, `flowing` (slanted, thin pen) or `rounded` (looped). Name the invoices, or use `--unpaid` or `--all`. Like `file`, it only previews until you add `--apply`:
-
-```bash
-uv run amazon-invoices sign 1ABC-23DE-FGH4
-```
-
-```bash
-uv run amazon-invoices sign 1ABC-23DE-FGH4 --apply
-```
-
-Filed PDFs are signed in place, wherever they are in the Amazon folder. Untouched originals are kept in `.data/originals/`. Already signed invoices are skipped. To redo one, copy its original back first.
-
-Folders: `Unpaid invoices/` and `Payments Processing/` stay at the top as working queues. Paid payments go to `Service Year <YYYY>/Q<n> (<months>)/Payment - <id>/` with the receipt, detail, invoices, credit memos and a summary. Service years run September to August and are named by the year they end in (Service Year 2026 = Sep 2025 to Aug 2026; Q1 = Sep-Nov). A payment's quarter comes from the date it was sent. `Amazon index.csv` links every order, invoice and payment. Existing hand-filed folders keep their names and are moved into place; nothing is deleted except folders the tool just emptied.
 
 ## Development
 
