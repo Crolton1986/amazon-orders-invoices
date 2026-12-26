@@ -83,6 +83,7 @@ def _zip(files: dict[str, bytes]) -> bytes:
 class FakeAmazon(BaseHTTPRequestHandler):
     jobs: ClassVar[dict[str, dict[str, Any]]] = {}
     seen_csrf: ClassVar[list[str | None]] = []
+    pdf: ClassVar[bytes] = b"%PDF fake"
 
     def log_message(self, *args: object) -> None:
         pass
@@ -101,6 +102,9 @@ class FakeAmazon(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/b2b/invoices":
             self._send(PAGE.encode(), "text/html")
+        elif path == "/ap/signin":  # the user finishes signing in a moment later
+            wait = "setTimeout(() => location.href = '/b2b/invoices', 3000)"
+            self._send(f"<html><script>{wait}</script>Sign in</html>".encode(), "text/html")
         elif path.startswith("/b2b/invoices/payments/") and path.endswith("/receipt"):
             self._send(b"<html><body><h1>Payment receipt</h1></body></html>", "text/html")
         elif path == "/b2b/invoices/api/receipt":
@@ -150,12 +154,13 @@ class FakeAmazon(BaseHTTPRequestHandler):
                 "stmt-A": "1AAA-0000-AAAA",
                 "stmt-B": "1BBB-0000-BBBB",
                 "stmt-C": "11KC-0000-AAAA",
+                "stmt-D": "1DDD-0000-DDDD",
             }
             prefix = {"INVOICE": "AmazonBusiness_Invoice_", "CREDITS": "AmazonBusiness_CreditMemo_"}
             for i in id_filter["value"]:  # the type must match what the id is
                 assert (id_filter["type"] == "CREDITS") == (i == "stmt-C")
             files = {
-                f"{prefix[id_filter['type']]}{ref[i]}.pdf": b"%PDF fake" for i in id_filter["value"]
+                f"{prefix[id_filter['type']]}{ref[i]}.pdf": self.pdf for i in id_filter["value"]
             }
             self.jobs[job_id] = {"polls": 0, "zip": _zip(files)}
             self._json({"jobId": job_id, "status": "PENDING"})

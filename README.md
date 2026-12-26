@@ -30,7 +30,29 @@ AOI_SIGNATURE_STYLE=print
 
 Styles are `print`, `cursive`, `flowing` (slanted, thin pen) and `rounded` (looped).
 
-## Regular run
+## The checklist window
+
+Double-click `Amazon invoices.cmd` in the project folder, or run:
+
+```powershell
+uv run amazon-invoices ui
+```
+
+A checklist opens in Chrome, grouped by your Drive folders. A PowerShell window stays open behind it; closing that one stops the tool. Google Drive for desktop must be running.
+
+1. **Log in** opens Amazon in its own window. Sign in there, then click "I'm signed in" in the checklist. The login is saved, so you only repeat this when it expires.
+2. **Fetch from Amazon** gets new invoices and payments and downloads their PDFs to this PC. Drive isn't touched.
+3. **Preview filing** lists every change to Drive. Nothing moves until you click File.
+4. Click an invoice to see its PDF, with tabs for the payment receipt and detail. Sign it there, or tick several and use **Sign selected**.
+
+Invoices initialed by hand in colored ink show as "By hand" and are left alone. **Refresh** looks at Drive again after you change something there yourself.
+
+Only this PC can open the window. Close it before updating the tool.
+
+## Regular run from PowerShell
+
+The same steps as commands, if you prefer them or the window won't open.
+
 
 `file` and `sign` only preview until you add `--apply`. Google Drive for desktop must be running.
 
@@ -102,7 +124,7 @@ uv run amazon-invoices sign 1ABC-23DE-FGH4 1XYZ-98WV-UTS7 --apply
 
 If you approve every unpaid invoice, use `--unpaid` instead of the numbers. `--all` includes paid ones too.
 
-The signature goes under "Amount due" on page 1. PDFs are signed in place, and already signed invoices are skipped.
+The signature goes under "Amount due" on page 1. PDFs are signed in place, and already signed invoices are skipped, and so are ones initialed by hand in colored ink.
 
 ### Redo a signature
 

@@ -6,6 +6,7 @@ import contextlib
 import json
 import re
 import time
+from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
 
@@ -25,16 +26,21 @@ def _launch(pw: Playwright, settings: Settings, *, headless: bool) -> BrowserCon
     )
 
 
-def login(settings: Settings) -> Path:
-    """Open a visible browser, let the user sign in (2FA included), then save the session."""
+def _wait_for_enter(page: Page) -> None:
+    input("Sign in in the browser window, wait for your orders to load, then press Enter here...")
+
+
+def login(settings: Settings, wait: Callable[[Page], None] = _wait_for_enter) -> Path:
+    """Open a visible browser, let the user sign in (2FA included), then save the session.
+
+    wait returns once the user says they're signed in; if it raises, nothing is saved.
+    """
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     with sync_playwright() as pw:
         context = _launch(pw, settings, headless=False)
         page = context.new_page()
         page.goto(ORDER_HISTORY)
-        input(
-            "Sign in in the browser window, wait for your orders to load, then press Enter here..."
-        )
+        wait(page)
         context.storage_state(path=str(settings.storage_state_path))
         if context.browser:
             context.browser.close()

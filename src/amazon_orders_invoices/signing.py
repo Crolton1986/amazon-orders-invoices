@@ -10,7 +10,8 @@ from __future__ import annotations
 import math
 import re
 import shutil
-from dataclasses import dataclass
+from dataclasses import dataclass, field
+from enum import StrEnum
 from importlib.resources import as_file, files
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,7 @@ INK = "0.08 0.14 0.47 rg"  # dark blue
 TILT = math.radians(3)
 MAX_SIZE, MIN_SIZE = 32.0, 9.0
 GAP = 1.5  # points kept clear around the ink
+MARK_REACH = 45.0  # colored ink this close under the total is someone's initials
 RULE_REACH = 20.0  # a divider this close under the total may sit above the signature
 
 Box = tuple[float, float, float, float]  # x0, top, x1, bottom; origin at the page's top left
@@ -198,6 +200,46 @@ def is_signed(pdf: Path) -> bool:
     return SIGNED_KEY in (PdfReader(pdf).metadata or {})
 
 
+def _is_colored(color: Any) -> bool:
+    if not isinstance(color, (tuple, list)) or len(color) not in (3, 4):
+        return False
+    channels = [float(c) for c in color[:3]]
+    return max(channels) - min(channels) > 0.2
+
+
+def is_marked_by_hand(pdf: Path) -> bool:
+    """Whether page 1 has colored pen strokes around the total, as when initialed by hand."""
+    with pdfplumber.open(pdf) as doc:
+        page = doc.pages[0]
+        total = _total_line(page.extract_words())
+        if total is None:
+            return False
+        ink = [
+            c
+            for c in page.curves
+            if c["bottom"] - c["top"] > 4
+            and (
+                (c.get("fill") and _is_colored(c.get("non_stroking_color")))
+                or (c.get("stroke") and _is_colored(c.get("stroking_color")))
+            )
+        ]
+        ink += [a for a in page.annots if str(a["data"].get("Subtype")) in ("/'Ink'", "/'Stamp'")]
+        area = (total[0], total[1], total[2] + GAP, total[3] + MARK_REACH)
+        return any(_overlaps(area, (i["x0"], i["top"], i["x1"], i["bottom"])) for i in ink)
+
+
+class State(StrEnum):
+    SIGNED = "signed"  # by this tool
+    MARKED = "marked"  # initialed by hand
+    UNSIGNED = "unsigned"
+
+
+def state(pdf: Path) -> State:
+    if is_signed(pdf):
+        return State.SIGNED
+    return State.MARKED if is_marked_by_hand(pdf) else State.UNSIGNED
+
+
 def sign(pdf: Path, signature: Signature, originals: Path) -> Spot:
     """Stamp pdf in place, keeping an untouched copy in originals."""
     spot = find_spot(pdf, signature)
@@ -222,6 +264,39 @@ def sign(pdf: Path, signature: Signature, originals: Path) -> Spot:
     finally:
         temp.unlink(missing_ok=True)
     return spot
+
+
+@dataclass
+class Report:
+    done: list[Path] = field(default_factory=list)
+    already: int = 0
+    marked: list[Path] = field(default_factory=list)
+    problems: list[str] = field(default_factory=list)
+
+
+def sign_all(
+    paths: list[Path], signature: Signature, originals: Path, *, apply: bool = True
+) -> Report:
+    """Sign each PDF that has no signature yet. Without apply, only check that it would work."""
+    report = Report()
+    for path in paths:
+        try:
+            found = state(path)
+            if found is State.SIGNED:
+                report.already += 1
+                continue
+            if found is State.MARKED:
+                report.marked.append(path)
+                continue
+            if apply:
+                sign(path, signature, originals)
+            else:
+                find_spot(path, signature)
+        except Exception as exc:  # one unreadable or locked PDF must not stop the rest
+            report.problems.append(f"{path.name}: {exc}")
+            continue
+        report.done.append(path)
+    return report
 
 
 def find_targets(root: Path, documents_dir: Path, references: list[str]) -> dict[str, list[Path]]:

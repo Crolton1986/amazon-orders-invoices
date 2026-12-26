@@ -7,7 +7,7 @@ from pathlib import Path
 
 import typer
 
-from amazon_orders_invoices import __version__, browser, filing, signing
+from amazon_orders_invoices import __version__, browser, filing, signing, web
 from amazon_orders_invoices.amazon_api import NotSignedInError
 from amazon_orders_invoices.config import Settings
 from amazon_orders_invoices.fetch import fetch as run_fetch
@@ -175,33 +175,37 @@ def sign(
     unknown = [ref for ref in wanted if ref not in known]
     targets = signing.find_targets(root, settings.documents_dir, [r for r in wanted if r in known])
 
-    done = already = 0
     problems = [f"{ref}: not an invoice in the last fetch" for ref in unknown]
-    for ref, paths in targets.items():
-        if not paths:
-            problems.append(f"{ref}: no PDF on disk (run fetch)")
-        for path in paths:
-            try:
-                if signing.is_signed(path):
-                    already += 1
-                    continue
-                if apply:
-                    signing.sign(path, signature, settings.originals_dir)
-                else:
-                    signing.find_spot(path, signature)
-            except Exception as exc:  # one unreadable or locked PDF must not stop the rest
-                problems.append(f"{path.name}: {exc}")
-                continue
-            done += 1
-            typer.echo(f"  {'signed' if apply else 'sign'}  {path}")
+    problems += [
+        f"{ref}: no PDF on disk (run fetch)" for ref, paths in targets.items() if not paths
+    ]
+    report = signing.sign_all(
+        [p for paths in targets.values() for p in paths],
+        signature,
+        settings.originals_dir,
+        apply=apply,
+    )
+    problems += report.problems
 
-    if already:
-        typer.echo(f"{already} already signed.")
+    for path in report.done:
+        typer.echo(f"  {'signed' if apply else 'sign'}  {path}")
+    if report.already:
+        typer.echo(f"{report.already} already signed.")
+    for path in report.marked:
+        typer.echo(f"  skipped (initialed by hand)  {path.name}")
     if apply:
-        typer.echo(f"Done: {done} signed. Originals are in {settings.originals_dir}")
-    elif done:
-        typer.echo(f"\n{done} to sign. Run again with --apply to sign them.")
+        typer.echo(f"Done: {len(report.done)} signed. Originals are in {settings.originals_dir}")
+    elif report.done:
+        typer.echo(f"\n{len(report.done)} to sign. Run again with --apply to sign them.")
     for problem in problems:
         typer.echo(f"  problem: {problem}", err=True)
     if problems:
         raise typer.Exit(1)
+
+
+@app.command()
+def ui(
+    open_window: bool = typer.Option(True, "--open/--no-open", help="Open the window in Chrome."),
+) -> None:
+    """Open the checklist window: log in, fetch, file and sign with buttons."""
+    web.serve(Settings.from_env(), open_window=open_window, log=typer.echo)

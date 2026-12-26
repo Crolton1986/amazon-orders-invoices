@@ -20,7 +20,7 @@ from typing import Any
 from playwright.sync_api import BrowserContext, Page, Request, sync_playwright
 
 from amazon_orders_invoices.config import Settings
-from amazon_orders_invoices.site import BASE_URL, INVOICES_URL
+from amazon_orders_invoices.site import BASE_URL, INVOICES_URL, is_signin_url
 
 TRANSACTIONS_PATH = "/b2b/invoices/transactions/"
 _GROUP_ID = re.compile(r"/b2b/invoices/transactions/([A-Z0-9]+)")
@@ -269,7 +269,7 @@ def open_client(
             page.goto(INVOICES_URL)
             deadline = time.monotonic() + 45
             while "headers" not in captured:
-                if "/ap/signin" in page.url or "signin" in page.url.split("?")[0]:
+                if is_signin_url(page.url):
                     raise NotSignedInError("Amazon session expired. Run: amazon-invoices login")
                 if time.monotonic() > deadline:
                     raise ApiError("Invoices page never requested its transaction list")

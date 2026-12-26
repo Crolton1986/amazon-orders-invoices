@@ -17,7 +17,9 @@ runner = CliRunner()
 PAID, UNPAID, NEW = "1PAI-0000-AAAA", "1UNP-0000-AAAA", "1NEW-0000-AAAA"
 
 
-def make_invoice(path: Path, *, total: bool = True, crowded: bool = False) -> Path:
+def make_invoice(
+    path: Path, *, total: bool = True, crowded: bool = False, initials: bool = False
+) -> Path:
     """A made-up invoice laid out like Amazon's: summary box on page 1, total again on page 2."""
     path.parent.mkdir(parents=True, exist_ok=True)
     c = Canvas(str(path), pagesize=(612, 792))
@@ -31,6 +33,10 @@ def make_invoice(path: Path, *, total: bool = True, crowded: bool = False) -> Pa
     c.drawString(31, 792 - 306, "Pay by")
     c.drawString(31, 792 - 328, "Electronic funds transfer")
     c.drawString(285, 792 - 328, "Check")
+    if initials:  # red pen strokes, like invoices initialed on a phone
+        c.setStrokeColorRGB(1, 0.32, 0.32)
+        c.bezier(306, 792 - 292, 320, 792 - 262, 340, 792 - 300, 364, 792 - 272)
+        c.setStrokeColorRGB(0, 0, 0)
     if crowded:
         for y in range(272, 400, 8):
             c.drawString(31, 792 - y, "x" * 65)
@@ -198,3 +204,22 @@ def test_style_setting(setup: tuple[Path, Path], monkeypatch: pytest.MonkeyPatch
     monkeypatch.setenv("AOI_SIGNATURE_STYLE", " Cursive ")
     assert runner.invoke(app, ["sign", PAID, "--apply"]).exit_code == 0
     assert used == ["cursive"] and signed(root) == {name(PAID)}
+
+
+def test_hand_initialed_invoice_is_left_alone(setup: tuple[Path, Path]) -> None:
+    root, _ = setup
+    pdf = make_invoice(root / "Unpaid invoices" / name(UNPAID), initials=True)
+    before = pdf.read_bytes()
+    assert signing.state(pdf) is signing.State.MARKED
+    result = runner.invoke(app, ["sign", "--all", "--apply"])
+    assert result.exit_code == 0, result.output
+    assert "2 signed" in result.output and "skipped (initialed by hand)" in result.output
+    assert pdf.read_bytes() == before
+
+
+@pytest.mark.parametrize("options", [{}, {"crowded": True}, {"total": False}])
+def test_ordinary_invoice_is_not_mistaken_for_initialed(
+    tmp_path: Path, options: dict[str, bool]
+) -> None:
+    pdf = make_invoice(tmp_path / "a.pdf", **options)
+    assert signing.state(pdf) is signing.State.UNSIGNED

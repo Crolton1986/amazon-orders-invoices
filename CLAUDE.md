@@ -9,6 +9,8 @@ Python 3.12+ project managed with uv. Browser automation via Playwright (sync or
   - `models.py` LedgerEntry/Stage, `matching.py` payment→invoice matching, `fetch.py` ledger + document download
   - `filing.py` plans then applies moves into the Drive folder layout (plan is shown before `--apply`)
   - `signing.py` stamps `AOI_SIGNATURE` (font per `AOI_SIGNATURE_STYLE`) under the page 1 total (`sign` command; only on invoices the user names)
+  - `status.py` read-only snapshot of where each invoice stands (downloaded/filed/signed) for the window
+  - `web.py` checklist window (`ui` command): local server, one job at a time; `ui/` holds its page. Everything needs the per-run secret; keep the Host/Origin checks
   - `browser.py` login and `discover` (records pages + network for reverse-engineering)
 - `docs/amazon-business-model.md` — how Amazon's invoices/payments/credits relate, and the API
 - `tests/` — pytest; mark tests that launch a browser with `@pytest.mark.browser`
